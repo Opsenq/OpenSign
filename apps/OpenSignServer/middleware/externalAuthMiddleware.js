@@ -1,0 +1,156 @@
+/**
+ * External Auth Middleware for Type-3 Integration
+ *
+ * Validates external JWT token on every request.
+ * Token is passed via Authorization header.
+ * Token is NOT stored - validated fresh each request.
+ */
+import { validateExternalToken } from '../auth/externalAuthAdapter.js';
+import { provisionOrGetUser } from '../services/userProvisioningService.js';
+
+// Paths that don't require authentication
+const PUBLIC_PATHS = [
+  '/',
+  '/health',
+  '/api/health',
+  '/auth/validate',
+  // Document verification page (public)
+  '/api/app/functions/getlogobydomain',
+];
+
+// Paths that allow guest signer access (partial auth)
+const GUEST_SIGNER_PATHS = [
+  '/api/app/functions/signPdf',
+  '/api/app/functions/getsignedurl',
+  '/api/app/functions/getDocument',
+  '/api/app/functions/triggerevent',
+];
+
+/**
+ * Check if path matches any pattern in the list
+ */
+function matchesPath(requestPath, patterns) {
+  return patterns.some(pattern => {
+    if (pattern.endsWith('*')) {
+      return requestPath.startsWith(pattern.slice(0, -1));
+    }
+    return requestPath === pattern || requestPath.startsWith(pattern + '/');
+  });
+}
+
+/**
+ * Main authentication middleware
+ * Validates external token and attaches user to request
+ */
+export async function externalAuthMiddleware(req, res, next) {
+  const path = req.path;
+
+  // Allow public paths without auth
+  if (matchesPath(path, PUBLIC_PATHS)) {
+    return next();
+  }
+
+  // Get token from Authorization header
+  const authHeader = req.headers.authorization;
+
+  // Check for guest signer token (for signing flow)
+  const guestToken = req.headers['x-guest-token'];
+
+  if (!authHeader && !guestToken) {
+    // Check if this is a guest signer path with valid guest context
+    if (matchesPath(path, GUEST_SIGNER_PATHS) && req.body?.guestSignerId) {
+      // Allow guest signer flow - will be validated in cloud function
+      req.isGuestSigner = true;
+      return next();
+    }
+
+    return res.status(401).json({
+      error: 'Unauthorized',
+      message: 'No authorization token provided',
+      code: 'NO_TOKEN',
+    });
+  }
+
+  try {
+    // Validate the external token
+    const claims = validateExternalToken(authHeader || guestToken);
+
+    // Attach external user claims to request
+    req.externalUser = claims;
+
+    // Provision or get the user (auto-creates on first request)
+    const { parseUser, extUser } = await provisionOrGetUser(claims);
+
+    // Attach Parse user reference to request for cloud functions
+    req.externalParseUserId = parseUser.id;
+    req.externalExtUserId = extUser.id;
+
+    // Set headers for Parse Server to recognize the user
+    // This allows cloud functions to access request.user
+    req.headers['x-parse-session-token'] = parseUser.getSessionToken?.() || '';
+
+    next();
+  } catch (error) {
+    console.error('External auth middleware error:', error.message);
+
+    // Determine appropriate error code
+    let code = 'AUTH_ERROR';
+    let status = 401;
+
+    if (error.message.includes('expired')) {
+      code = 'TOKEN_EXPIRED';
+    } else if (error.message.includes('Invalid token')) {
+      code = 'INVALID_TOKEN';
+    }
+
+    return res.status(status).json({
+      error: 'Unauthorized',
+      message: error.message,
+      code,
+    });
+  }
+}
+
+/**
+ * Middleware to inject external user into Parse Cloud Function context
+ * This runs before Parse Server processes the request
+ */
+export function injectExternalUserContext(req, res, next) {
+  if (req.externalUser) {
+    // Store in a way Parse Cloud Functions can access
+    req._externalAuthContext = {
+      externalUser: req.externalUser,
+      parseUserId: req.externalParseUserId,
+      extUserId: req.externalExtUserId,
+    };
+  }
+  next();
+}
+
+/**
+ * Helper to get external user from request in cloud functions
+ * @param {Object} request - Parse Cloud Function request
+ * @returns {Object|null} External user claims
+ */
+export function getExternalUserFromRequest(request) {
+  // Check if external auth context was injected
+  if (request.headers?._externalAuthContext) {
+    return request.headers._externalAuthContext.externalUser;
+  }
+
+  // Fallback: check raw headers for external user ID
+  const externalUserId = request.headers?.['x-external-user-id'];
+  if (externalUserId) {
+    return {
+      external_user_id: externalUserId,
+      email: request.headers['x-external-email'],
+      name: request.headers['x-external-name'],
+      rate_limits: JSON.parse(request.headers['x-external-rate-limits'] || '{}'),
+      features: JSON.parse(request.headers['x-external-features'] || '{}'),
+    };
+  }
+
+  return null;
+}
+
+export default externalAuthMiddleware;

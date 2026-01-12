@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { lazyWithRetry, hideUpgradeProgress } from "./utils";
-import { Routes, Route, BrowserRouter } from "react-router";
+import { Routes, Route, BrowserRouter, Navigate } from "react-router";
 import { pdfjs } from "react-pdf";
 import Form from "./pages/Form";
 import Report from "./pages/Report";
@@ -21,6 +21,8 @@ import { serverUrl_fn } from "./constant/appinfo";
 import DocSuccessPage from "./pages/DocSuccessPage";
 import DragProvider from "./components/DragProivder";
 import Title from "./components/Title";
+import { EXTERNAL_AUTH_MODE } from "./services/externalAuth";
+import ExternalAuthGuard from "./primitives/ExternalAuthGuard";
 const DebugPdf = lazyWithRetry(() => import("./pages/DebugPdf"));
 const ForgetPassword = lazyWithRetry(() => import("./pages/ForgetPassword"));
 const GuestLogin = lazyWithRetry(() => import("./pages/GuestLogin"));
@@ -35,6 +37,8 @@ const UpdateExistUserAdmin = lazyWithRetry(
 const Preferences = lazyWithRetry(() => import("./pages/Preferences"));
 const Login = lazyWithRetry(() => import("./pages/Login"));
 const VerifyDocument = lazyWithRetry(() => import("./pages/VerifyDocument"));
+const TokenAuth = lazyWithRetry(() => import("./pages/TokenAuth"));
+const AuthError = lazyWithRetry(() => import("./pages/AuthError"));
 pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.mjs`;
 const AppLoader = () => {
   return (
@@ -63,14 +67,30 @@ function App() {
         <BrowserRouter>
           <Title />
           <Routes>
-            <Route element={<ValidateRoute />}>
-              <Route exact path="/" element={<Lazy Page={Login} />} />
-                  <Route path="/addadmin" element={<Lazy Page={AddAdmin} />} />
-                  <Route
-                    path="/upgrade-2.1"
-                    element={<Lazy Page={UpdateExistUserAdmin} />}
-                  />
-            </Route>
+            {/* External Auth Routes (Type-3 Integration) */}
+            <Route path="/auth" element={<Lazy Page={TokenAuth} />} />
+            <Route path="/auth-error" element={<Lazy Page={AuthError} />} />
+
+            {/* Standard Auth Routes - disabled in external auth mode */}
+            {!EXTERNAL_AUTH_MODE && (
+              <Route element={<ValidateRoute />}>
+                <Route exact path="/" element={<Lazy Page={Login} />} />
+                <Route path="/addadmin" element={<Lazy Page={AddAdmin} />} />
+                <Route
+                  path="/upgrade-2.1"
+                  element={<Lazy Page={UpdateExistUserAdmin} />}
+                />
+              </Route>
+            )}
+
+            {/* External Auth Mode: redirect root to auth or dashboard */}
+            {EXTERNAL_AUTH_MODE && (
+              <Route
+                path="/"
+                element={<ExternalAuthGuard><Navigate to="/dashboard/1" replace /></ExternalAuthGuard>}
+              />
+            )}
+
             <Route element={<Validate />}>
               <Route
                 exact
@@ -83,11 +103,20 @@ function App() {
               element={<Lazy Page={GuestLogin} />}
             />
             <Route path="/debugpdf" element={<Lazy Page={DebugPdf} />} />
+            {/* Disable password reset in external auth mode */}
+            {!EXTERNAL_AUTH_MODE && (
               <Route
                 path="/forgetpassword"
                 element={<Lazy Page={ForgetPassword} />}
               />
-            <Route element={<HomeLayout />}>
+            )}
+            {EXTERNAL_AUTH_MODE && (
+              <Route
+                path="/forgetpassword"
+                element={<Navigate to="/auth-error?reason=feature_disabled" replace />}
+              />
+            )}
+            <Route element={EXTERNAL_AUTH_MODE ? <ExternalAuthGuard><HomeLayout /></ExternalAuthGuard> : <HomeLayout />}>
                   <Route path="/users" element={<UserList />} />
                   <Route
                     path="/changepassword"

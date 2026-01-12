@@ -37,6 +37,7 @@
     "form-data": "^4.0.5",
     "generate-api-key": "^1.0.2",
     "googleapis": "^169.0.0",
+    "jsonwebtoken": "^9.0.2",
     "libreoffice-convert": "^1.7.0",
     "mailgun.js": "^12.4.0",
     "moment": "^2.30.1",

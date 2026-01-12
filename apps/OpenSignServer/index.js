@@ -17,9 +17,15 @@ import { exec } from 'child_process';
 import { createTransport } from 'nodemailer';
 import { appName, cloudServerUrl, serverAppId, smtpenable, smtpsecure, useLocal } from './Utils.js';
 import { SSOAuth } from './auth/authadapter.js';
+import { ExternalAuth } from './auth/externalAuthAdapter.js';
 import runDbMigrations from './migrationdb/index.js';
 import { validateSignedLocalUrl } from './cloud/parsefunction/getSignedUrl.js';
 import maintenance_mode_message from 'aws-sdk/lib/maintenance_mode_message.js';
+import { externalAuthMiddleware, injectExternalUserContext } from './middleware/externalAuthMiddleware.js';
+import { rateLimitMiddleware } from './middleware/rateLimitMiddleware.js';
+
+// Type-3 Integration mode flag
+const EXTERNAL_AUTH_MODE = process.env.EXTERNAL_AUTH_MODE === 'true';
 let fsAdapter;
 maintenance_mode_message.suppress = true;
 if (useLocal !== 'true') {
@@ -156,7 +162,11 @@ export const config = {
       }
     : {}),
   filesAdapter: fsAdapter,
-  auth: { google: { enabled: true }, sso: SSOAuth },
+  auth: {
+    google: { enabled: !EXTERNAL_AUTH_MODE },
+    sso: SSOAuth,
+    external: ExternalAuth,
+  },
   // for fix Adapter prototype don't match expected prototype
   push: { queueOptions: { disablePushWorker: true } },
 };
@@ -174,6 +184,14 @@ app.use(function (req, res, next) {
   req.headers['public_url'] = publicUrl;
   next();
 });
+
+// Type-3 External Auth Middleware (when enabled)
+if (EXTERNAL_AUTH_MODE) {
+  console.log('External auth mode enabled - using token-based authentication');
+  app.use(externalAuthMiddleware);
+  app.use(rateLimitMiddleware);
+  app.use(injectExternalUserContext);
+}
 function getUserIP(request) {
   let forwardedFor = request.headers['x-forwarded-for'];
   if (forwardedFor) {

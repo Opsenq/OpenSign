@@ -1,0 +1,279 @@
+/**
+ * User Provisioning Service for Type-3 Integration
+ *
+ * Auto-provisions users on first valid token.
+ * Single-user mode - no org/team/tenant hierarchy.
+ * Each external_user_id == one logical user.
+ */
+import Parse from 'parse/node.js';
+import crypto from 'crypto';
+
+// Cache for recently provisioned users (reduces DB lookups)
+const userCache = new Map();
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * Generate a random password for Parse.User (required but never used)
+ */
+function generateRandomPassword() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+/**
+ * Clean up expired cache entries
+ */
+function cleanupCache() {
+  const now = Date.now();
+  for (const [key, value] of userCache.entries()) {
+    if (value.expiry < now) {
+      userCache.delete(key);
+    }
+  }
+}
+
+// Run cleanup every 2 minutes
+setInterval(cleanupCache, 2 * 60 * 1000);
+
+/**
+ * Find existing Parse user by external_user_id
+ */
+async function findExistingUser(externalUserId) {
+  // Check cache first
+  const cached = userCache.get(externalUserId);
+  if (cached && cached.expiry > Date.now()) {
+    return cached.data;
+  }
+
+  // Query Parse.User by username (which is external_user_id)
+  const userQuery = new Parse.Query(Parse.User);
+  userQuery.equalTo('username', externalUserId);
+  const parseUser = await userQuery.first({ useMasterKey: true });
+
+  if (!parseUser) return null;
+
+  // Get extended user record
+  const extUserQuery = new Parse.Query('contracts_Users');
+  extUserQuery.equalTo('UserId', parseUser);
+  const extUser = await extUserQuery.first({ useMasterKey: true });
+
+  if (!extUser) return null;
+
+  const result = { parseUser, extUser };
+
+  // Cache the result
+  userCache.set(externalUserId, {
+    data: result,
+    expiry: Date.now() + CACHE_TTL,
+  });
+
+  return result;
+}
+
+/**
+ * Create a new Parse user for external user
+ */
+async function createParseUser(claims) {
+  const user = new Parse.User();
+  user.set('username', claims.external_user_id);
+  user.set('email', claims.email);
+  user.set('password', generateRandomPassword());
+  user.set('name', claims.name);
+  user.set('emailVerified', true); // External auth means verified
+
+  // Set authData for external provider
+  user.set('authData', {
+    external: {
+      id: claims.external_user_id,
+    },
+  });
+
+  // Save with master key to bypass validation
+  await user.save(null, { useMasterKey: true });
+
+  return user;
+}
+
+/**
+ * Create extended user record (contracts_Users)
+ * Minimal fields only - no org/team/tenant
+ */
+async function createExtendedUser(parseUser, claims) {
+  const ExtUser = Parse.Object.extend('contracts_Users');
+  const extUser = new ExtUser();
+
+  // Set minimal required fields
+  extUser.set('UserId', parseUser);
+  extUser.set('Email', claims.email);
+  extUser.set('Name', claims.name);
+  extUser.set('ExternalUserId', claims.external_user_id);
+  extUser.set('UserRole', 'contracts_User'); // Default role
+  extUser.set('IsDisabled', false);
+  extUser.set('CreatedBy', parseUser);
+
+  // Set ACL - only this user can read/write their own record
+  const acl = new Parse.ACL();
+  acl.setPublicReadAccess(false);
+  acl.setPublicWriteAccess(false);
+  acl.setReadAccess(parseUser.id, true);
+  acl.setWriteAccess(parseUser.id, true);
+  extUser.setACL(acl);
+
+  await extUser.save(null, { useMasterKey: true });
+
+  return extUser;
+}
+
+/**
+ * Create default signature record for user
+ */
+async function createDefaultSignature(parseUser) {
+  const Signature = Parse.Object.extend('contracts_Signature');
+  const signature = new Signature();
+
+  signature.set('UserId', parseUser);
+  signature.set('SignatureName', 'Default');
+
+  // Set ACL
+  const acl = new Parse.ACL();
+  acl.setReadAccess(parseUser.id, true);
+  acl.setWriteAccess(parseUser.id, true);
+  signature.setACL(acl);
+
+  await signature.save(null, { useMasterKey: true });
+
+  return signature;
+}
+
+/**
+ * Provision or get user based on external token claims
+ * @param {Object} claims - Validated token claims
+ * @returns {Object} { parseUser, extUser }
+ */
+export async function provisionOrGetUser(claims) {
+  const { external_user_id } = claims;
+
+  // Try to find existing user
+  const existing = await findExistingUser(external_user_id);
+  if (existing) {
+    // Update user info if changed
+    await updateUserIfNeeded(existing, claims);
+    return existing;
+  }
+
+  // Create new user
+  console.log(`Provisioning new user for external_user_id: ${external_user_id}`);
+
+  const parseUser = await createParseUser(claims);
+  const extUser = await createExtendedUser(parseUser, claims);
+
+  // Create default signature record
+  await createDefaultSignature(parseUser);
+
+  const result = { parseUser, extUser };
+
+  // Cache the new user
+  userCache.set(external_user_id, {
+    data: result,
+    expiry: Date.now() + CACHE_TTL,
+  });
+
+  console.log(`User provisioned successfully: ${external_user_id}`);
+
+  return result;
+}
+
+/**
+ * Update user info if changed in token
+ */
+async function updateUserIfNeeded(existing, claims) {
+  const { parseUser, extUser } = existing;
+  let needsUpdate = false;
+
+  // Check if email changed
+  if (parseUser.get('email') !== claims.email) {
+    parseUser.set('email', claims.email);
+    extUser.set('Email', claims.email);
+    needsUpdate = true;
+  }
+
+  // Check if name changed
+  if (parseUser.get('name') !== claims.name) {
+    parseUser.set('name', claims.name);
+    extUser.set('Name', claims.name);
+    needsUpdate = true;
+  }
+
+  if (needsUpdate) {
+    await Promise.all([
+      parseUser.save(null, { useMasterKey: true }),
+      extUser.save(null, { useMasterKey: true }),
+    ]);
+
+    // Update cache
+    userCache.set(claims.external_user_id, {
+      data: { parseUser, extUser },
+      expiry: Date.now() + CACHE_TTL,
+    });
+  }
+}
+
+/**
+ * Get user by external_user_id (without provisioning)
+ */
+export async function getUserByExternalId(externalUserId) {
+  return findExistingUser(externalUserId);
+}
+
+/**
+ * Delete user by external_user_id (for cleanup)
+ */
+export async function deleteUserByExternalId(externalUserId) {
+  const existing = await findExistingUser(externalUserId);
+  if (!existing) return false;
+
+  const { parseUser, extUser } = existing;
+
+  // Delete related records
+  const deleteQueries = [
+    // Delete signatures
+    new Parse.Query('contracts_Signature').equalTo('UserId', parseUser),
+    // Delete contacts created by user
+    new Parse.Query('contracts_Contactbook').equalTo('CreatedBy', parseUser),
+    // Delete documents created by user
+    new Parse.Query('contracts_Document').equalTo('CreatedBy', parseUser),
+    // Delete templates created by user
+    new Parse.Query('contracts_Template').equalTo('CreatedBy', parseUser),
+  ];
+
+  for (const query of deleteQueries) {
+    const objects = await query.find({ useMasterKey: true });
+    if (objects.length > 0) {
+      await Parse.Object.destroyAll(objects, { useMasterKey: true });
+    }
+  }
+
+  // Delete extended user
+  await extUser.destroy({ useMasterKey: true });
+
+  // Delete Parse user
+  await parseUser.destroy({ useMasterKey: true });
+
+  // Clear cache
+  userCache.delete(externalUserId);
+
+  return true;
+}
+
+/**
+ * Clear user cache (for testing)
+ */
+export function clearUserCache() {
+  userCache.clear();
+}
+
+export default {
+  provisionOrGetUser,
+  getUserByExternalId,
+  deleteUserByExternalId,
+  clearUserCache,
+};
