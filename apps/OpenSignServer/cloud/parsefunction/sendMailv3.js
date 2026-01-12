@@ -5,6 +5,11 @@ import Mailgun from 'mailgun.js';
 import { smtpenable, smtpsecure, updateMailCount } from '../../Utils.js';
 import { createTransport } from 'nodemailer';
 import axios from 'axios';
+import { canSendEmailForRequest, isExternalAuthMode } from './externalAuthHelpers.js';
+
+// Environment flag for email
+const EMAIL_ENABLED = process.env.EMAIL_ENABLED !== 'false';
+
 async function sendMailProvider(req, plan, monthchange) {
   const mailgunApiKey = process.env.MAILGUN_API_KEY;
   try {
@@ -252,6 +257,21 @@ async function sendMailProvider(req, plan, monthchange) {
 }
 
 async function sendmailv3(req) {
+  // Check if email is enabled globally
+  if (!EMAIL_ENABLED) {
+    console.log('Email sending is globally disabled via EMAIL_ENABLED=false');
+    return { status: 'skipped', reason: 'email_disabled' };
+  }
+
+  // Check if in external auth mode and email is allowed for this user
+  if (isExternalAuthMode()) {
+    const emailType = req.params?.emailType || 'notification';
+    if (!canSendEmailForRequest(req, emailType)) {
+      console.log(`Email type '${emailType}' is disabled for this user in external auth mode`);
+      return { status: 'skipped', reason: 'feature_disabled' };
+    }
+  }
+
   const nonCustomMail = await sendMailProvider(req);
   return nonCustomMail;
 }
