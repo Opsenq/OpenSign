@@ -68,7 +68,7 @@ HOST_URL=https://esign.opsenq.com
 PUBLIC_URL=https://esign.opsenq.com
 
 # JWT (must match utility.opsenq.com)
-EXTERNAL_JWT_SECRET="OD7ikX5n+YkJDMjTCKtNOg3Br6NQpFpLHL39ApwRWKE="
+EXTERNAL_JWT_SECRET="fewwd="
 EXTERNAL_JWT_ISSUER=https://utility.opsenq.com
 
 # Gmail SMTP
