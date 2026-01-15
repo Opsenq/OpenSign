@@ -108,6 +108,22 @@ Open the following inbound ports to the public (0.0.0.0/0):
 
 **Important:** You **must** open Port 80. Caddy needs it to validate your domain and automatically fetch the SSL certificate from Let's Encrypt. Caddy will then redirect HTTP traffic to HTTPS automatically.
 
+### 6. Cloudflare Configuration (If using Cloudflare)
+
+### 6. Cloudflare Configuration (Best & Easiest)
+
+We have configured the app to run in **HTTP-only mode** (Port 80) to make Cloudflare setup easy.
+
+1.  **SSL/TLS Mode**: **Flexible** or **Full**.
+    *   ✅ **Flexible**: Easiest. Cloudflare handles SSL. Connection to AWS is HTTP.
+    *   ✅ **Full**: Also works. Cloudflare talks to AWS on HTTP (if Origin Pull is standard).
+
+2.  **Ports on AWS**: Open **Port 80 (HTTP)** only.
+    *   Port 443 is **NOT** needed on AWS Security Group anymore.
+
+This prevents the "Infinite Redirect Loop" issue because Caddy will no longer try to force HTTPS. Cloudflare handles the HTTPS for the user.
+
+
 
 ---
 
