@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 const ERROR_MESSAGES = {
   no_token: {
     title: "No Authentication Token",
-    message: "No authentication token was provided. Please access this application through the main platform.",
+    message: "No authentication token was provided. Please return to the main platform securely.",
     icon: "fa-key",
   },
   invalid_token: {

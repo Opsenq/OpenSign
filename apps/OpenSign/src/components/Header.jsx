@@ -15,6 +15,7 @@ import { appInfo } from "../constant/appinfo";
 import { useDispatch } from "react-redux";
 import { toggleSidebar } from "../redux/reducers/sidebarReducer";
 import { sessionStatus } from "../redux/reducers/userReducer";
+import { EXTERNAL_AUTH_MODE } from "../services/externalAuth";
 
 const Header = ({ isConsole, setIsLoggingOut }) => {
   const { t, i18n } = useTranslation();
@@ -52,13 +53,13 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
 
 
   async function initializeHead() {
-      const applogo = await getAppLogo();
-      if (applogo?.logo) {
-        setAppLogo(applogo?.logo);
-      } else {
-        const logo = localStorage.getItem("appLogo") || appInfo.applogo;
-        setAppLogo(logo);
-      }
+    const applogo = await getAppLogo();
+    if (applogo?.logo) {
+      setAppLogo(applogo?.logo);
+    } else {
+      const logo = localStorage.getItem("appLogo") || appInfo.applogo;
+      setAppLogo(logo);
+    }
   }
   const handleLogout = async () => {
     setIsOpen(false);
@@ -148,9 +149,9 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
               <img
                 className="object-contain h-full w-auto"
                 src={
-                      isDarkTheme
-                      ? "/static/js/assets/images/logo-dark.png"
-                      : applogo
+                  isDarkTheme
+                    ? "/static/js/assets/images/logo-dark.png"
+                    : applogo
                 }
                 alt="logo"
               />
@@ -197,21 +198,20 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
             </div>
             <ul
               tabIndex={0}
-              className={`mt-4 z-[1] p-2 shadow op-dropdown-open op-menu op-menu-sm op-dropdown-content text-base-content bg-base-100 rounded-box w-56 ${
-                isOpen ? "" : "hidden"
-              }`}
+              className={`mt-4 z-[1] p-2 shadow op-dropdown-open op-menu op-menu-sm op-dropdown-content text-base-content bg-base-100 rounded-box w-56 ${isOpen ? "" : "hidden"
+                }`}
             >
               {!isConsole && (
                 <>
-                    <li
-                      onClick={() =>
-                        openInNewTab("https://docs.opensignlabs.com")
-                      }
-                    >
-                      <span>
-                        <i className="fa-light fa-book"></i> {t("docs")}
-                      </span>
-                    </li>
+                  <li
+                    onClick={() =>
+                      openInNewTab(window?.RUNTIME_ENV?.VITE_SUPPORT_URL || "https://opsenq.com/support")
+                    }
+                  >
+                    <span>
+                      <i className="fa-light fa-book"></i> {t("docs")}
+                    </span>
+                  </li>
                   <li
                     onClick={() => {
                       setIsOpen(false);
@@ -222,17 +222,17 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
                       <i className="fa-light fa-user"></i> {t("profile")}
                     </span>
                   </li>
-                    <li
-                      onClick={() => {
-                        setIsOpen(false);
-                        navigate("/changepassword");
-                      }}
-                    >
-                      <span>
-                        <i className="fa-light fa-lock"></i>{" "}
-                        {t("change-password")}
-                      </span>
-                    </li>
+                  <li
+                    onClick={() => {
+                      setIsOpen(false);
+                      navigate("/changepassword");
+                    }}
+                  >
+                    <span>
+                      <i className="fa-light fa-lock"></i>{" "}
+                      {t("change-password")}
+                    </span>
+                  </li>
                   <li
                     onClick={() => {
                       setIsOpen(false);
@@ -255,6 +255,16 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
                     </span>
                   </li>
                 </>
+              )}
+              {EXTERNAL_AUTH_MODE && (
+                <li onClick={() => {
+                  window.location.href = window?.RUNTIME_ENV?.VITE_PARENT_APP_URL || import.meta.env.VITE_PARENT_APP_URL || "/";
+                }}>
+                  <span>
+                    <i className="fa-light fa-arrow-left"></i>{" "}
+                    {t("back-to-app") || "Return to App"}
+                  </span>
+                </li>
               )}
               <li onClick={handleLogout}>
                 <span>
