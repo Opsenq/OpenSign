@@ -62,6 +62,7 @@ function AuthError() {
   const handleReturn = () => {
     // Redirect to parent app
     const parentAppUrl =
+      window?.RUNTIME_ENV?.VITE_PARENT_APP_URL ||
       import.meta.env.VITE_PARENT_APP_URL ||
       process.env.REACT_APP_PARENT_APP_URL ||
       "/";
@@ -125,7 +126,7 @@ function AuthError() {
         <p className="text-sm text-base-content/50">
           Need help?{" "}
           <a
-            href={import.meta.env.VITE_SUPPORT_URL || "#"}
+            href={window?.RUNTIME_ENV?.VITE_SUPPORT_URL || import.meta.env.VITE_SUPPORT_URL || "#"}
             className="op-link op-link-primary"
             target="_blank"
             rel="noopener noreferrer"

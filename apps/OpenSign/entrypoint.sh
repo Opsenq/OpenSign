@@ -7,8 +7,8 @@ echo "Generating runtime env file at $ENV_FILE..."
 
 echo "window.RUNTIME_ENV = {" > $ENV_FILE
 
-# List of keys to include
-RUNTIME_KEYS="REACT_APP_SERVERURL"
+# List of keys to include in runtime env
+RUNTIME_KEYS="REACT_APP_SERVERURL EXTERNAL_AUTH_MODE VITE_EXTERNAL_AUTH_MODE VITE_PARENT_APP_URL VITE_SUPPORT_URL"
 
 for key in $RUNTIME_KEYS; do
   # First check docker env (-e), fallback to .env file

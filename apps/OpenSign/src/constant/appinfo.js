@@ -1,4 +1,4 @@
-import logo from "../assets/images/logo.png";
+import logo from "../assets/images/logo.jpeg";
 import { getEnv } from "./Utils";
 
 export function serverUrl_fn() {

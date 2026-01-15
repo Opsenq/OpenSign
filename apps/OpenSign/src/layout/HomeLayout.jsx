@@ -18,8 +18,7 @@ import { sessionStatus } from "../redux/reducers/userReducer";
 import SessionExpiredModal from "../primitives/SessionExpiredModal";
 
 const HomeLayout = () => {
-  const appName =
-    "OpenSign™";
+  const appName = "eSign";
   const { t, i18n } = useTranslation();
   const dispatch = useDispatch();
   const tourArr = useSelector((state) => state.TourSteps);
@@ -53,8 +52,8 @@ const HomeLayout = () => {
             });
             if (user) {
               localStorage.setItem("profileImg", user.get("ProfilePic") || "");
-                dispatch(sessionStatus(true));
-                setIsLoader(false);
+              dispatch(sessionStatus(true));
+              setIsLoader(false);
             } else {
               dispatch(sessionStatus(true));
             }
@@ -81,7 +80,7 @@ const HomeLayout = () => {
   }, [tourArr]);
 
   const handleDynamicSteps = () => {
-    const github = "https://github.com/OpenSignLabs/OpenSign";
+    const github = "https://opsenq.com";
     if (tourArr && tourArr.length > 0) {
       const resArr = tourArr.map((obj, index) => {
         if (tourArr.length - 1 === index) {

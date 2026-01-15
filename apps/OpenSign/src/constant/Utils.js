@@ -24,7 +24,7 @@ export const cellsWidget = "cells";
 export function getEnv() {
   return window?.RUNTIME_ENV || {};
 }
-const appName = "OpenSign™";
+const appName = "eSign";
 
 export const defaultMailBody = `<p>Hi {{receiver_name}},</p><br><p>We hope this email finds you well. {{sender_name}}&nbsp;has requested you to review and sign&nbsp;{{document_title}}.</p><p>Your signature is crucial to proceed with the next steps as it signifies your agreement and authorization.</p><br><p><a href='{{signing_url}}' rel='noopener noreferrer' target='_blank'>Sign here</a></p><br><br><p>If you have any questions or need further clarification regarding the document or the signing process,  please contact the sender.</p><br><p>Thanks</p><p> Team ${appName}</p><br>`;
 export const defaultMailSubject = `{{sender_name}} has requested you to sign {{document_title}}`;
@@ -440,8 +440,8 @@ export const getSignerPages = (xyPosition = [], currentKey, signerId) => {
     const candidates =
       signerId !== undefined && signerId !== null && signerId !== ""
         ? xyPosition.filter(
-            (item) => item.Id === signerId || item.signerObjId === signerId
-          )
+          (item) => item.Id === signerId || item.signerObjId === signerId
+        )
         : xyPosition;
     for (const signer of candidates) {
       const pages = signer?.placeHolder || [];
@@ -910,12 +910,12 @@ export const createDocument = async (
       Doc?.PenColors?.length > 0 ? { PenColors: Doc?.PenColors } : {};
     const TemplateId = Doc?.objectId
       ? {
-          TemplateId: {
-            __type: "Pointer",
-            className: "contracts_Template",
-            objectId: Doc?.objectId
-          }
+        TemplateId: {
+          __type: "Pointer",
+          className: "contracts_Template",
+          objectId: Doc?.objectId
         }
+      }
       : {};
     const data = {
       Name: Doc.Name,
@@ -1673,14 +1673,14 @@ export function onSaveImage(
           // below condition to exclude apply all for image widget
           item.type === widgetsType && item.type !== "image"
             ? {
-                ...item,
-                SignUrl: image?.src || defaultStampImg,
-                ImageType: image?.imgType || defaultStampType,
-                options: {
-                  ...item.options,
-                  response: image?.src || defaultStampImg
-                }
+              ...item,
+              SignUrl: image?.src || defaultStampImg,
+              ImageType: image?.imgType || defaultStampType,
+              options: {
+                ...item.options,
+                response: image?.src || defaultStampImg
               }
+            }
             : item // Otherwise, keep it unchanged
       )
     }));
@@ -3476,10 +3476,10 @@ export const flattenPdf = async (pdfFile) => {
 };
 
 export const mailTemplate = (param) => {
-  const appName = "OpenSign™";
-  const logo = `<div style='padding:10px'><img src='https://qikinnovation.ams3.digitaloceanspaces.com/logo.png' height='50' /></div>`;
+  const appName = "eSign";
+  const logo = `<div style='padding:10px'><img src='https://esign.opsenq.com/logo.jpeg' height='50' /></div>`;
 
-  const opurl = ` <a href='https://www.opensignlabs.com' target=_blank>here</a>.</p></div></div></body></html>`;
+  const opurl = ` <a href='https://opsenq.com/support' target=_blank>here</a>.</p></div></div></body></html>`;
   const subject = `${param.senderName} has requested you to sign "${param.title}"`;
   const body =
     "<html><head><meta http-equiv='Content-Type' content='text/html;charset=UTF-8' /></head><body><div style='background-color:#f5f5f5;padding:20px'><div style='background:white;padding-bottom:20px'>" +
@@ -3514,10 +3514,10 @@ export function formatDateTime(date, dateFormat, timeZone, is12Hour) {
   const timeFormat = is12Hour ? "hh:mm:ss a" : "HH:mm:ss";
   return dateFormat
     ? format(
-        zonedDate,
-        `${selectFormat(dateFormat)}, ${timeFormat} 'GMT' XXX`,
-        { timeZone }
-      )
+      zonedDate,
+      `${selectFormat(dateFormat)}, ${timeFormat} 'GMT' XXX`,
+      { timeZone }
+    )
     : formatTimeInTimezone(date, timeZone);
 }
 

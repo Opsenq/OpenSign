@@ -1,9 +1,9 @@
 services:
   server:
-    image: opensign/opensignserver:main
-    container_name: OpenSignServer-container
+    image: esign-server
+    container_name: esign-server
     volumes:
-      - opensign-files:/usr/src/app/files
+      - esign-files:/usr/src/app/files
     ports:
       - "8080:8080"
     depends_on:
@@ -14,29 +14,29 @@ services:
       - SERVER_URL=${HOST_URL:-https://localhost:3001}/api/app
       - PUBLIC_URL=${HOST_URL:-https://localhost:3001}
     networks:
-      - app-network
+      - esign-network
   mongo:
     image: mongo:latest
-    container_name: mongo-container
+    container_name: esign-mongo
     volumes:
-      - data-volume:/data/db
+      - esign-data:/data/db
     ports:
       - "27018:27017"
     networks:
-      - app-network
+      - esign-network
   client:
-    image: opensign/opensign:main
-    container_name: OpenSign-container
+    image: esign-client
+    container_name: esign-client
     depends_on:
       - server
     env_file: .env.prod  
     ports:
       - "3000:3000"
     networks:
-      - app-network
+      - esign-network
   caddy:
     image: caddy:latest
-    container_name: caddy-container
+    container_name: esign-caddy
     ports:
       - "3001:3001"
       - "80:80"
@@ -44,19 +44,18 @@ services:
       - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-      - caddy_config:/config
+      - esign-caddy-data:/data
+      - esign-caddy-config:/config
     networks:
-      - app-network
+      - esign-network
     environment:
       - HOST_URL=${HOST_URL:-localhost:3001}
 networks:
-  app-network:
+  esign-network:
     driver: bridge
 
 volumes:
-  data-volume:
-  web-root:
-  caddy_data:
-  caddy_config:
-  opensign-files:
+  esign-data:
+  esign-files:
+  esign-caddy-data:
+  esign-caddy-config:

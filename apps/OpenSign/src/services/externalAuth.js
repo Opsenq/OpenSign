@@ -7,10 +7,9 @@
 import axios from "axios";
 import Parse from "parse";
 
-// Check if external auth mode is enabled
-export const EXTERNAL_AUTH_MODE =
-  import.meta.env.VITE_EXTERNAL_AUTH_MODE === "true" ||
-  process.env.REACT_APP_EXTERNAL_AUTH_MODE === "true";
+// External auth mode - HARDCODED for white-label deployment
+// Login/signup is disabled, only JWT auth from parent app works
+export const EXTERNAL_AUTH_MODE = true;
 
 // Storage keys
 const TOKEN_KEY = "external_auth_token";
