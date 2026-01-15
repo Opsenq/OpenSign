@@ -16,7 +16,7 @@ import { emailRegex } from "../constant/const";
 
 const AddAdmin = () => {
   const appName =
-    "OpenSign™";
+    "eSign";
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -250,8 +250,8 @@ const AddAdmin = () => {
     setLengthValid(newPassword.length >= 8);
     setCaseDigitValid(
       /[a-z]/.test(newPassword) &&
-        /[A-Z]/.test(newPassword) &&
-        /\d/.test(newPassword)
+      /[A-Z]/.test(newPassword) &&
+      /\d/.test(newPassword)
     );
     setSpecialCharValid(/[!@#$%^&*()\-_=+{};:,<.>]/.test(newPassword));
   };
@@ -283,19 +283,7 @@ const AddAdmin = () => {
                   <h2 className="text-[30px] text-center mt-3 font-medium">
                     {t("opensign-setup", { appName })}
                   </h2>
-                  <NavLink
-                    to="https://discord.com/invite/xe9TDuyAyj"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-center text-sm mt-1 text-[blue] cursor-pointer"
-                  >
-                    {t("join-discord")}
-                    <i
-                      aria-hidden="true"
-                      className="fa-brands fa-discord ml-1"
-                    ></i>
-                    {/* <span className="fa-sr-only">OpenSign&apos;s Discord</span> */}
-                  </NavLink>
+
                   <div className="px-6 py-3 text-xs">
                     <label className="block ">
                       {t("name")}{" "}
@@ -413,23 +401,20 @@ const AddAdmin = () => {
                     {password.length > 0 && (
                       <div className="mt-1 text-[11px]">
                         <p
-                          className={`${
-                            lengthValid ? "text-green-600" : "text-red-600"
-                          }`}
+                          className={`${lengthValid ? "text-green-600" : "text-red-600"
+                            }`}
                         >
                           {lengthValid ? "✓" : "✗"} {t("password-length")}
                         </p>
                         <p
-                          className={`${
-                            caseDigitValid ? "text-green-600" : "text-red-600"
-                          }`}
+                          className={`${caseDigitValid ? "text-green-600" : "text-red-600"
+                            }`}
                         >
                           {caseDigitValid ? "✓" : "✗"} {t("password-case")}
                         </p>
                         <p
-                          className={`${
-                            specialCharValid ? "text-green-600" : "text-red-600"
-                          }`}
+                          className={`${specialCharValid ? "text-green-600" : "text-red-600"
+                            }`}
                         >
                           {specialCharValid ? "✓" : "✗"}{" "}
                           {t("password-special-char")}
@@ -459,7 +444,7 @@ const AddAdmin = () => {
                         className="underline cursor-pointer ml-1"
                         onClick={() =>
                           openInNewTab(
-                            "https://www.opensignlabs.com/terms-and-conditions"
+                            "https://opsenq.com/terms"
                           )
                         }
                       >
