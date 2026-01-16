@@ -337,12 +337,16 @@ export async function getOrCreateSessionToken(parseUser) {
     }
 
     // Use REST Controller to bypass SDK readonly restrictions on _Session class.
-    // Parse doesn't return sessionToken on creation, so we must query for it using the objectId.
+    // We manually generate the token and force it into the DB using Master Key.
+    // This is necessary because fetching the session after creation often returns undefined for the token (security/hashing).
+    const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
     const restController = Parse.CoreManager.getRESTController();
-    const response = await restController.request(
+
+    await restController.request(
       'POST',
       'classes/_Session',
       {
+        sessionToken: sessionToken,
         user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
         createdWith: { action: 'external-auth', authProvider: 'external' },
         restricted: false,
@@ -352,23 +356,13 @@ export async function getOrCreateSessionToken(parseUser) {
       { useMasterKey: true }
     );
 
-    if (!response || !response.objectId) {
-      throw new Error('Failed to create session object');
-    }
+    // Cache the manually generated token
+    sessionTokenCache.set(parseUser.id, {
+      token: sessionToken,
+      expiry: Date.now() + CACHE_TTL
+    });
 
-    // Immediately fetch the session to get the auto-generated token
-    const fetchQuery = new Parse.Query(Parse.Session);
-    const newSession = await fetchQuery.get(response.objectId, { useMasterKey: true });
-
-    const newToken = newSession.get('sessionToken');
-    if (newToken) {
-      sessionTokenCache.set(parseUser.id, {
-        token: newToken,
-        expiry: Date.now() + CACHE_TTL
-      });
-    }
-
-    return newToken;
+    return sessionToken;
   } catch (error) {
     console.error('Error creating session token (Manual Strategy):', error);
     if (error.code) console.error('Error Code:', error.code);
