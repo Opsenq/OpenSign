@@ -311,6 +311,11 @@ export async function getOrCreateSessionToken(parseUser) {
 
     await session.save(null, { useMasterKey: true });
 
+    // Ensure we have the token (sometimes save() doesn't return special fields)
+    if (!session.get('sessionToken')) {
+      await session.fetch({ useMasterKey: true });
+    }
+
     return session.get('sessionToken');
   } catch (error) {
     console.error('Error creating session token (Manual Strategy):', error);
