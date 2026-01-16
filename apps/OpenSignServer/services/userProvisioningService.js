@@ -12,6 +12,10 @@ import crypto from 'crypto';
 const userCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+// Cache for session tokens (separate from user cache for flexibility)
+const sessionTokenCache = new Map();
+const SESSION_CACHE_TTL = 60 * 60 * 1000; // 1 hour
+
 /**
  * Generate a random password for Parse.User (required but never used)
  */
@@ -27,6 +31,12 @@ function cleanupCache() {
   for (const [key, value] of userCache.entries()) {
     if (value.expiry < now) {
       userCache.delete(key);
+    }
+  }
+  // Also clean up session token cache
+  for (const [key, value] of sessionTokenCache.entries()) {
+    if (value.expiry < now) {
+      sessionTokenCache.delete(key);
     }
   }
 }
@@ -71,6 +81,7 @@ async function findExistingUser(externalUserId) {
 
 /**
  * Create a new Parse user for external user
+ * Returns the user and captures the session token from signup
  */
 async function createParseUser(claims) {
   const user = new Parse.User();
@@ -87,6 +98,16 @@ async function createParseUser(claims) {
   // Save with master key to bypass validation
   // Use signUp to ensure a valid session is created internally by Parse
   await user.signUp(null, { useMasterKey: true });
+
+  // Capture session token from signup and cache it
+  const sessionToken = user.getSessionToken();
+  if (sessionToken) {
+    sessionTokenCache.set(user.id, {
+      token: sessionToken,
+      expiry: Date.now() + SESSION_CACHE_TTL,
+    });
+    console.log(`Cached session token from signup for user: ${claims.external_user_id}`);
+  }
 
   return user;
 }
@@ -287,39 +308,94 @@ export async function deleteUserByExternalId(externalUserId) {
  */
 export async function getOrCreateSessionToken(parseUser) {
   try {
-    // Check if there's an existing session
+    // 1. Check session token cache first (fastest)
+    const cached = sessionTokenCache.get(parseUser.id);
+    if (cached && cached.expiry > Date.now()) {
+      return cached.token;
+    }
+
+    // 2. Check for existing valid session in database
     const sessionQuery = new Parse.Query(Parse.Session);
     sessionQuery.equalTo('user', parseUser);
+    sessionQuery.greaterThan('expiresAt', new Date());
     sessionQuery.descending('createdAt');
     const existingSession = await sessionQuery.first({ useMasterKey: true });
 
     if (existingSession) {
-      return existingSession.get('sessionToken');
+      const token = existingSession.get('sessionToken');
+      if (token) {
+        // Cache the found session token
+        sessionTokenCache.set(parseUser.id, {
+          token: token,
+          expiry: Date.now() + SESSION_CACHE_TTL,
+        });
+        return token;
+      }
     }
 
-    // Use REST Controller to bypass SDK readonly restrictions on _Session class
-    // and ensure we get the generated sessionToken back immediately.
+    // 3. Create a new session using REST Controller
+    // Note: Parse REST API doesn't return sessionToken in creation response,
+    // so we need to query for it after creation
     const restController = Parse.CoreManager.getRESTController();
-    const response = await restController.request(
-      'POST',
-      'classes/_Session',
-      {
-        user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
-        createdWith: { action: 'external-auth', authProvider: 'external' },
-        restricted: false,
-        installationId: null,
-        expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
-      },
-      { useMasterKey: true }
-    );
 
-    if (!response || !response.sessionToken) {
-      throw new Error('Failed to retrieve session token from REST response');
+    try {
+      await restController.request(
+        'POST',
+        'classes/_Session',
+        {
+          user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
+          createdWith: { action: 'external-auth', authProvider: 'external' },
+          restricted: false,
+          installationId: `external-${parseUser.id}-${Date.now()}`,
+          expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
+        },
+        { useMasterKey: true }
+      );
+    } catch (createError) {
+      // Log but continue - session might already exist or creation partially succeeded
+      console.warn('Session creation via REST may have failed:', createError.message);
     }
 
-    return response.sessionToken;
+    // 4. Query for the session we just created (or any valid session)
+    const newSessionQuery = new Parse.Query(Parse.Session);
+    newSessionQuery.equalTo('user', parseUser);
+    newSessionQuery.greaterThan('expiresAt', new Date());
+    newSessionQuery.descending('createdAt');
+    const newSession = await newSessionQuery.first({ useMasterKey: true });
+
+    if (newSession) {
+      const token = newSession.get('sessionToken');
+      if (token) {
+        // Cache the new session token
+        sessionTokenCache.set(parseUser.id, {
+          token: token,
+          expiry: Date.now() + SESSION_CACHE_TTL,
+        });
+        return token;
+      }
+    }
+
+    // 5. Fallback: Try to get session token directly from user object
+    try {
+      const userQuery = new Parse.Query(Parse.User);
+      const freshUser = await userQuery.get(parseUser.id, { useMasterKey: true });
+      const userSessionToken = freshUser.getSessionToken();
+      if (userSessionToken) {
+        sessionTokenCache.set(parseUser.id, {
+          token: userSessionToken,
+          expiry: Date.now() + SESSION_CACHE_TTL,
+        });
+        return userSessionToken;
+      }
+    } catch (userError) {
+      // User fetch failed, continue to error
+    }
+
+    console.error('Failed to create or retrieve session token for user:', parseUser.id);
+    return null;
   } catch (error) {
-    console.error('Error creating session token (Manual Strategy):', error);
+    console.error('Error in getOrCreateSessionToken:', error.message);
+    console.error('Stack:', error.stack);
     if (error.code) console.error('Error Code:', error.code);
     return null;
   }
