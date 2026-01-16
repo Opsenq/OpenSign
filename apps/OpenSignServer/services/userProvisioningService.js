@@ -336,34 +336,30 @@ export async function getOrCreateSessionToken(parseUser) {
       await existingSession.destroy({ useMasterKey: true });
     }
 
-    // Strategy: Password Reset + REST Login
-    // 1. Reset password to a known temporary value (user never needs to know this)
-    // 2. Perform a REST login to get a generated, valid session token
-    // This avoids manual DB manipulation and ensures the token is valid for the SDK
+    // Use REST Controller to bypass SDK readonly restrictions on _Session class.
+    // We manually generate the token and force it into the DB using Master Key.
+    // This is necessary because fetching the session after creation often returns undefined for the token (security/hashing).
 
-    const tempPassword = crypto.randomBytes(32).toString('hex');
-    parseUser.setPassword(tempPassword);
-    await parseUser.save(null, { useMasterKey: true });
-
-    // Login via REST to avoid polluting global SDK state
-    // We use a new REST controller instance to be safe
+    const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
     const restController = Parse.CoreManager.getRESTController();
 
-    // Perform login
-    const loginResponse = await restController.request(
-      'GET',
-      'login',
-      { username: parseUser.getUsername(), password: tempPassword },
+    await restController.request(
+      'POST',
+      'classes/_Session',
+      {
+        sessionToken: sessionToken,
+        user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
+        createdWith: { action: 'external-auth', authProvider: 'external' },
+        restricted: false,
+        installationId: null,
+        expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
+      },
       { useMasterKey: true }
     );
 
-    if (!loginResponse || !loginResponse.sessionToken) {
-      throw new Error('REST Login failed to return session token');
-    }
 
-    const sessionToken = loginResponse.sessionToken;
 
-    // Cache the real session token
+    // Cache the manually generated token
     sessionTokenCache.set(parseUser.id, {
       token: sessionToken,
       expiry: Date.now() + CACHE_TTL
