@@ -90,8 +90,14 @@ export async function externalAuthMiddleware(req, res, next) {
 
     // Check if this is a standard Parse API call with valid session or from trusted origin
     if (matchesPath(path, PARSE_API_PATHS)) {
-      // If from internal/trusted domain or has session token, let Parse handle it
-      if (sessionToken || req.headers['origin'] === 'https://esign.opsenq.com' || isLocalhost) {
+      // Check for trusted origin/referer - internal requests may not have 'origin' but have 'referer'
+      const origin = req.headers['origin'] || '';
+      const referer = req.headers['referer'] || '';
+      const hasParseAppId = req.headers['x-parse-application-id'] === 'opensign';
+      const isTrustedSource = origin.includes('esign.opsenq.com') || referer.includes('esign.opsenq.com');
+
+      // If from internal/trusted domain or has valid Parse App ID, let Parse handle it
+      if (sessionToken || isTrustedSource || hasParseAppId || isLocalhost) {
         return next();
       }
     }
