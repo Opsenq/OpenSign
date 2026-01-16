@@ -13,7 +13,6 @@ import "./i18n";
 const appId =
   import.meta.env.VITE_APPID || process.env.REACT_APP_APPID || "opensign";
 const serverUrl = serverUrl_fn();
-console.log("🔧 Parse SDK Initializing with App ID:", appId, "Server URL:", serverUrl);
 Parse.initialize(appId);
 Parse.serverURL = serverUrl;
 

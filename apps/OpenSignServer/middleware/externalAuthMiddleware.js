@@ -92,9 +92,6 @@ export async function externalAuthMiddleware(req, res, next) {
     if (matchesPath(path, PARSE_API_PATHS)) {
       // If from internal/trusted domain or has session token, let Parse handle it
       if (sessionToken || req.headers['origin'] === 'https://esign.opsenq.com' || isLocalhost) {
-        if (!sessionToken && path.includes('/me')) {
-          console.log(`Allowing API Access to ${path} based on Trusted Origin/Localhost`);
-        }
         return next();
       }
     }
