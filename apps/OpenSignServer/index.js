@@ -231,19 +231,14 @@ app.use('/public', express.static(path.join(__dirname, '/public')));
 
 // Serve the Parse API on the /parse URL prefix
 if (!process.env.TESTING) {
-  const mountPath = process.env.PARSE_MOUNT || '/parse';
-  const api = new ParseServer(config);
-
-  // Start Parse Server
-  await api.start();
-
-  // Mount the API at generic mount point
-  app.use(mountPath, api);
-
-  // CRITICAL FIX: Also mount at /api/app in case Caddy forwards the path without rewriting
-  if (mountPath !== '/api/app') {
-    console.log('Mounting API additionally at /api/app to handle proxy routing');
-    app.use('/api/app', api);
+  const mountPath = process.env.PARSE_MOUNT || '/app';
+  try {
+    const server = new ParseServer(config);
+    await server.start();
+    app.use(mountPath, server.app);
+  } catch (err) {
+    console.log(err);
+    process.exit();
   }
 }
 // Mount your custom express app
@@ -251,7 +246,7 @@ app.use('/', customRoute);
 
 // Parse Server plays nicely with the rest of your web routes
 app.get('/', function (req, res) {
-  res.status(200).send('I am not dreaming. I am here for you.');
+  res.status(200).send('opensign-server is running !!!');
 });
 
 if (!process.env.TESTING) {
