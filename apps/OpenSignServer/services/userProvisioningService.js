@@ -302,10 +302,6 @@ export async function getOrCreateSessionToken(parseUser) {
     const Session = Parse.Object.extend('_Session');
     const session = new Session();
 
-    // Generate a session token
-    const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
-
-    session.set('sessionToken', sessionToken);
     session.set('user', parseUser);
     session.set('createdWith', { action: 'external-auth', authProvider: 'external' });
     session.set('restricted', false);
@@ -318,7 +314,7 @@ export async function getOrCreateSessionToken(parseUser) {
 
     await session.save(null, { useMasterKey: true });
 
-    return sessionToken;
+    return session.getSessionToken();
   } catch (error) {
     console.error('Error creating session token (Manual Strategy):', error);
     if (error.code) console.error('Error Code:', error.code);
