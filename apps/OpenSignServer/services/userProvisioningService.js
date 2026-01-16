@@ -297,10 +297,9 @@ export async function getOrCreateSessionToken(parseUser) {
       return existingSession.get('sessionToken');
     }
 
-    // Create a new session using Parse's internal session creation
+    // Create a new session using generic Parse.Object to bypass read-only restrictions
     // We need to create a Session object directly with master key
-    const Session = Parse.Object.extend('_Session');
-    const session = new Session();
+    const session = new Parse.Object('_Session');
 
     session.set('user', parseUser);
     session.set('createdWith', { action: 'external-auth', authProvider: 'external' });
