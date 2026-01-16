@@ -80,12 +80,9 @@ async function createParseUser(claims) {
   user.set('name', claims.name);
   user.set('emailVerified', true); // External auth means verified
 
-  // Set authData for external provider
-  user.set('authData', {
-    external: {
-      id: claims.external_user_id,
-    },
-  });
+  // Note: We don't set authData because we use JWT middleware authentication,
+  // not Parse's built-in session-based auth. Setting authData would trigger
+  // the ExternalAuth adapter validation which is unnecessary for our flow.
 
   // Save with master key to bypass validation
   await user.save(null, { useMasterKey: true });
