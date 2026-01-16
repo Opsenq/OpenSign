@@ -197,10 +197,54 @@ export async function initializeExternalAuth() {
       }
 
       // Fetch full extended user details to get TenantId and settings
-      // ONLY if we didn't get them from the validation response
-      // We rely on UserRole as the indicator that we have extended info
-      const hasRoleInfo = localStorage.getItem("_user_role");
+      // CRITICAL FIX: We are skipping the getUserDetails call entirely to prevent timeouts
+      // We will reconstruct the necessary object from the available data
 
+      const currentUser = result.user; // Data from validateToken
+
+      try {
+        // Create a mock extended user object required by the UI
+        const basicExtUser = {
+          objectId: currentUser.extUserId || currentUser.id, // Fallback if extUserId missing
+          UserId: {
+            objectId: currentUser.id,
+            __type: "Pointer",
+            className: "_User"
+          },
+          Email: currentUser.email,
+          Name: currentUser.name,
+          UserRole: currentUser.UserRole || "contracts_User",
+          TenantId: currentUser.TenantId || null,
+          // Add other default fields if needed by UI
+          IsDisabled: false
+        };
+
+        // Store Extand_Class (required by DashboardCard, HomeLayout)
+        localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
+
+        // Store User Role
+        const role = (currentUser.UserRole || "contracts_User").replace("contracts_", "");
+        localStorage.setItem("_user_role", role);
+
+        // Store Tenant details if available
+        if (currentUser.TenantId) {
+          const tId = currentUser.TenantId;
+          const tenantId = typeof tId === 'object' ? (tId.objectId || tId.id) : tId;
+          const tenantName = typeof tId === 'object' ? (tId.TenantName || tId.Name || "") : "";
+
+          if (tenantId) {
+            localStorage.setItem("TenantId", tenantId);
+            if (tenantName) localStorage.setItem("TenantName", tenantName);
+          }
+        }
+
+      } catch (err) {
+        console.error("Failed to setup local user details:", err);
+      }
+
+      /* 
+      // DISABLED: This cloud function is timing out (1min+)
+      const hasRoleInfo = localStorage.getItem("_user_role");
       if (!hasRoleInfo) {
         try {
           const extUser = await Parse.Cloud.run("getUserDetails");
@@ -245,7 +289,8 @@ export async function initializeExternalAuth() {
           };
           localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
         }
-      }
+      } 
+      */
 
       // Set up localStorage for Parse compatibility
       localStorage.setItem("UserInformation", JSON.stringify({
