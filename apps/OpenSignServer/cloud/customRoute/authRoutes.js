@@ -5,7 +5,7 @@
  * No login/signup - external token only.
  */
 import { validateExternalToken, decodeTokenUnsafe } from '../../auth/externalAuthAdapter.js';
-import { provisionOrGetUser, getUserByExternalId } from '../../services/userProvisioningService.js';
+import { provisionOrGetUser, getUserByExternalId, getOrCreateSessionToken } from '../../services/userProvisioningService.js';
 import { getAllFeatures } from '../../services/featureFlagService.js';
 import { getRateLimitStatus } from '../../middleware/rateLimitMiddleware.js';
 
@@ -32,6 +32,10 @@ export async function validateToken(req, res) {
     // Provision or get user
     const { parseUser, extUser } = await provisionOrGetUser(claims);
 
+    // Get or create Parse session token for this user
+    // This is needed for frontend Parse SDK compatibility
+    const sessionToken = await getOrCreateSessionToken(parseUser);
+
     // Get effective features
     const features = getAllFeatures(claims.features);
 
@@ -47,6 +51,7 @@ export async function validateToken(req, res) {
         email: claims.email,
         name: claims.name,
       },
+      sessionToken, // Parse session token for frontend compatibility
       features,
       rateLimits,
       tokenExpiry: claims.exp ? new Date(claims.exp * 1000).toISOString() : null,

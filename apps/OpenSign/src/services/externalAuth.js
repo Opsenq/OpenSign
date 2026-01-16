@@ -163,6 +163,12 @@ export async function initializeExternalAuth() {
     // Initialize Parse with the user's session
     // The backend creates a Parse session during validation
     if (result.user?.id) {
+      // Store Parse session token for SDK compatibility
+      // This is critical for all Parse Cloud Function calls
+      if (result.sessionToken) {
+        localStorage.setItem("accesstoken", result.sessionToken);
+      }
+
       // Set up localStorage for Parse compatibility
       localStorage.setItem("UserInformation", JSON.stringify({
         objectId: result.user.id,
