@@ -12,6 +12,11 @@ import crypto from 'crypto';
 const userCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+// Cache for session tokens (separate from user cache for flexibility)
+const sessionTokenCache = new Map();
+
+
+
 /**
  * Generate a random password for Parse.User (required but never used)
  */
@@ -29,6 +34,13 @@ function cleanupCache() {
       userCache.delete(key);
     }
   }
+  // Also clean up session token cache
+  for (const [key, value] of sessionTokenCache.entries()) {
+    if (value.expiry < now) {
+      sessionTokenCache.delete(key);
+    }
+  }
+
 }
 
 // Run cleanup every 2 minutes
@@ -87,6 +99,17 @@ async function createParseUser(claims) {
   // Save with master key to bypass validation
   // Use signUp to ensure a valid session is created internally by Parse
   await user.signUp(null, { useMasterKey: true });
+
+  // Cache the session token from signup if available
+  const token = user.getSessionToken();
+  if (token) {
+    sessionTokenCache.set(user.id, {
+      token: token,
+      expiry: Date.now() + CACHE_TTL
+    });
+  }
+
+
 
   return user;
 }
@@ -287,6 +310,12 @@ export async function deleteUserByExternalId(externalUserId) {
  */
 export async function getOrCreateSessionToken(parseUser) {
   try {
+    // Check cache first
+    const cached = sessionTokenCache.get(parseUser.id);
+    if (cached && cached.expiry > Date.now()) {
+      return cached.token;
+    }
+
     // Check if there's an existing session
     const sessionQuery = new Parse.Query(Parse.Session);
     sessionQuery.equalTo('user', parseUser);
@@ -296,14 +325,19 @@ export async function getOrCreateSessionToken(parseUser) {
     if (existingSession) {
       const token = existingSession.get('sessionToken');
       if (token) {
+        // Cache it
+        sessionTokenCache.set(parseUser.id, {
+          token: token,
+          expiry: Date.now() + CACHE_TTL
+        });
         return token;
       }
       console.warn('Found corrupt session (no token). Destroying:', existingSession.id);
       await existingSession.destroy({ useMasterKey: true });
     }
 
-    // Use REST Controller to bypass SDK readonly restrictions on _Session class
-    // and ensure we get the generated sessionToken back immediately.
+    // Use REST Controller to bypass SDK readonly restrictions on _Session class.
+    // Parse doesn't return sessionToken on creation, so we must query for it using the objectId.
     const restController = Parse.CoreManager.getRESTController();
     const response = await restController.request(
       'POST',
@@ -318,11 +352,23 @@ export async function getOrCreateSessionToken(parseUser) {
       { useMasterKey: true }
     );
 
-    if (!response || !response.sessionToken) {
-      throw new Error('Failed to retrieve session token from REST response');
+    if (!response || !response.objectId) {
+      throw new Error('Failed to create session object');
     }
 
-    return response.sessionToken;
+    // Immediately fetch the session to get the auto-generated token
+    const fetchQuery = new Parse.Query(Parse.Session);
+    const newSession = await fetchQuery.get(response.objectId, { useMasterKey: true });
+
+    const newToken = newSession.get('sessionToken');
+    if (newToken) {
+      sessionTokenCache.set(parseUser.id, {
+        token: newToken,
+        expiry: Date.now() + CACHE_TTL
+      });
+    }
+
+    return newToken;
   } catch (error) {
     console.error('Error creating session token (Manual Strategy):', error);
     if (error.code) console.error('Error Code:', error.code);
