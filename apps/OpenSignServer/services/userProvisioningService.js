@@ -262,6 +262,52 @@ export async function deleteUserByExternalId(externalUserId) {
 }
 
 /**
+ * Get or create a session token for a Parse user
+ * This allows external auth users to use Parse APIs that require sessions
+ * @param {Parse.User} parseUser - The Parse user to create session for
+ * @returns {Promise<string>} Session token
+ */
+export async function getOrCreateSessionToken(parseUser) {
+  try {
+    // Check if there's an existing session
+    const sessionQuery = new Parse.Query(Parse.Session);
+    sessionQuery.equalTo('user', parseUser);
+    sessionQuery.descending('createdAt');
+    const existingSession = await sessionQuery.first({ useMasterKey: true });
+
+    if (existingSession) {
+      return existingSession.get('sessionToken');
+    }
+
+    // Create a new session using Parse's internal session creation
+    // We need to create a Session object directly with master key
+    const Session = Parse.Object.extend('_Session');
+    const session = new Session();
+
+    // Generate a session token
+    const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
+
+    session.set('sessionToken', sessionToken);
+    session.set('user', parseUser);
+    session.set('createdWith', { action: 'external-auth', authProvider: 'external' });
+    session.set('restricted', false);
+    session.set('installationId', null);
+    session.set('expiresAt', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year
+
+    // Set ACL to allow only the user to read
+    const acl = new Parse.ACL(parseUser);
+    session.setACL(acl);
+
+    await session.save(null, { useMasterKey: true });
+
+    return sessionToken;
+  } catch (error) {
+    console.error('Error creating session token:', error.message);
+    return null;
+  }
+}
+
+/**
  * Clear user cache (for testing)
  */
 export function clearUserCache() {
@@ -273,4 +319,5 @@ export default {
   getUserByExternalId,
   deleteUserByExternalId,
   clearUserCache,
+  getOrCreateSessionToken,
 };

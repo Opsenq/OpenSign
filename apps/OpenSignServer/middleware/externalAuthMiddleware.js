@@ -6,7 +6,7 @@
  * Token is NOT stored - validated fresh each request.
  */
 import { validateExternalToken } from '../auth/externalAuthAdapter.js';
-import { provisionOrGetUser } from '../services/userProvisioningService.js';
+import { provisionOrGetUser, getOrCreateSessionToken } from '../services/userProvisioningService.js';
 
 // Paths that don't require authentication
 const PUBLIC_PATHS = [
@@ -85,9 +85,14 @@ export async function externalAuthMiddleware(req, res, next) {
     req.externalParseUserId = parseUser.id;
     req.externalExtUserId = extUser.id;
 
-    // Set headers for Parse Server to recognize the user
-    // This allows cloud functions to access request.user
-    req.headers['x-parse-session-token'] = parseUser.getSessionToken?.() || '';
+    // Get or create a session token for this user
+    // This is required for Parse APIs that need session authentication
+    const sessionToken = await getOrCreateSessionToken(parseUser);
+
+    if (sessionToken) {
+      // Set headers for Parse Server to recognize the user
+      req.headers['x-parse-session-token'] = sessionToken;
+    }
 
     next();
   } catch (error) {
