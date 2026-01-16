@@ -28,8 +28,8 @@ const GUEST_SIGNER_PATHS = [
 
 // Parse API paths that handle their own session validation
 const PARSE_API_PATHS = [
-  '/app/',
-  '/api/app/',
+  '/app',
+  '/api/app',
 ];
 
 /**
