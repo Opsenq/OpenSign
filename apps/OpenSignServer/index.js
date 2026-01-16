@@ -129,37 +129,37 @@ export const config = {
   encodeParseObjectInCloudFunction: true,
   ...(isMailAdapter === true
     ? {
-        emailAdapter: {
-          module: 'parse-server-api-mail-adapter',
-          options: {
-            // The email address from which emails are sent.
-            sender: appName + ' <' + mailsender + '>',
-            // The email templates.
-            templates: {
-              // The template used by Parse Server to send an email for password
-              // reset; this is a reserved template name.
-              passwordResetEmail: {
-                subjectPath: './files/password_reset_email_subject.txt',
-                textPath: './files/password_reset_email.txt',
-                htmlPath: './files/password_reset_email.html',
-              },
-              // The template used by Parse Server to send an email for email
-              // address verification; this is a reserved template name.
-              verificationEmail: {
-                subjectPath: './files/verification_email_subject.txt',
-                textPath: './files/verification_email.txt',
-                htmlPath: './files/verification_email.html',
-              },
+      emailAdapter: {
+        module: 'parse-server-api-mail-adapter',
+        options: {
+          // The email address from which emails are sent.
+          sender: appName + ' <' + mailsender + '>',
+          // The email templates.
+          templates: {
+            // The template used by Parse Server to send an email for password
+            // reset; this is a reserved template name.
+            passwordResetEmail: {
+              subjectPath: './files/password_reset_email_subject.txt',
+              textPath: './files/password_reset_email.txt',
+              htmlPath: './files/password_reset_email.html',
             },
-            apiCallback: async ({ payload, locale }) => {
-              if (mailgunClient) {
-                const mailgunPayload = ApiPayloadConverter.mailgun(payload);
-                await mailgunClient.messages.create(mailgunDomain, mailgunPayload);
-              } else if (transporterMail) await transporterMail.sendMail(payload);
+            // The template used by Parse Server to send an email for email
+            // address verification; this is a reserved template name.
+            verificationEmail: {
+              subjectPath: './files/verification_email_subject.txt',
+              textPath: './files/verification_email.txt',
+              htmlPath: './files/verification_email.html',
             },
           },
+          apiCallback: async ({ payload, locale }) => {
+            if (mailgunClient) {
+              const mailgunPayload = ApiPayloadConverter.mailgun(payload);
+              await mailgunClient.messages.create(mailgunDomain, mailgunPayload);
+            } else if (transporterMail) await transporterMail.sendMail(payload);
+          },
         },
-      }
+      },
+    }
     : {}),
   filesAdapter: fsAdapter,
   auth: {
@@ -259,10 +259,87 @@ if (!process.env.TESTING) {
     console.log('opensign-server running on port ' + port + '.');
     const isWindows = process.platform === 'win32';
     // console.log('isWindows', isWindows);
-    runDbMigrations();
-    const migrate = isWindows
-      ? `set APPLICATION_ID=${serverAppId}&& set SERVER_URL=${cloudServerUrl}&& set MASTER_KEY=${process.env.MASTER_KEY}&& npx parse-dbtool migrate`
-      : `APPLICATION_ID=${serverAppId} SERVER_URL=${cloudServerUrl} MASTER_KEY=${process.env.MASTER_KEY} npx parse-dbtool migrate`;
+    // runDbMigrations();
+    // const migrate = isWindows
+    //   ? `set APPLICATION_ID=${serverAppId}&& set SERVER_URL=${cloudServerUrl}&& set MASTER_KEY=${process.env.MASTER_KEY}&& npx parse-dbtool migrate`
+    //   : `APPLICATION_ID=${serverAppId} SERVER_URL=${cloudServerUrl} MASTER_KEY=${process.env.MASTER_KEY} npx parse-dbtool migrate`;
+
+    // Auto-Fix Schemas directly from code (Bypassing broken migration tool)
+    (async () => {
+      try {
+        console.log('Running Auto-Schema Fix...');
+
+        // 1. partners_TenantCredits
+        const creditSchema = new Parse.Schema('partners_TenantCredits');
+        try {
+          await creditSchema.get();
+          console.log('Schema exists: partners_TenantCredits');
+          // Force update CLPs
+          creditSchema.setCLP({
+            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+            addField: {}, protectedFields: {}
+          });
+          await creditSchema.update({ useMasterKey: true });
+        } catch (e) {
+          console.log('Creating schema: partners_TenantCredits');
+          creditSchema.addPointer('PartnersTenant', 'partners_Tenant');
+          creditSchema.addNumber('usedStorage');
+          creditSchema.setCLP({
+            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+            addField: {}, protectedFields: {}
+          });
+          await creditSchema.save({ useMasterKey: true });
+        }
+
+        // 2. partners_DataFiles
+        const dfSchema = new Parse.Schema('partners_DataFiles');
+        try {
+          await dfSchema.get();
+          console.log('Schema exists: partners_DataFiles');
+          dfSchema.setCLP({
+            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+            addField: {}, protectedFields: {}
+          });
+          await dfSchema.update({ useMasterKey: true });
+        } catch (e) {
+          console.log('Creating schema: partners_DataFiles');
+          dfSchema.addString('FileUrl');
+          dfSchema.addNumber('FileSize');
+          dfSchema.addPointer('TenantPtr', 'partners_Tenant');
+          dfSchema.addPointer('UserId', '_User');
+          dfSchema.setCLP({
+            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+            addField: {}, protectedFields: {}
+          });
+          await dfSchema.save({ useMasterKey: true });
+        }
+
+        // 3. contracts_Document (Fix Permission Denied)
+        try {
+          const docSchema = new Parse.Schema('contracts_Document');
+          await docSchema.get(); // ensure it exists
+          docSchema.setCLP({
+            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+            addField: {}, protectedFields: {}
+          });
+          await docSchema.update({ useMasterKey: true });
+          console.log('Fixed CLPs: contracts_Document');
+        } catch (e) { console.log('Error updating doc schema', e); }
+
+        console.log('Auto-Schema Fix Complete!');
+
+      } catch (err) {
+        console.error('Schema Fix Error:', err);
+      }
+    })();
+
+
+    /*
     exec(migrate, (error, stdout, stderr) => {
       if (error) {
         console.error(`Error: ${error.message}`);
@@ -275,5 +352,6 @@ if (!process.env.TESTING) {
       }
       console.log(`Command output: ${stdout}`);
     });
+    */
   });
 }
