@@ -314,10 +314,11 @@ export async function getOrCreateSessionToken(parseUser) {
       return cached.token;
     }
 
-    // 2. Check for existing valid session in database
+    // 2. Check for existing valid session in database WITH a valid sessionToken
     const sessionQuery = new Parse.Query(Parse.Session);
     sessionQuery.equalTo('user', parseUser);
     sessionQuery.greaterThan('expiresAt', new Date());
+    sessionQuery.exists('sessionToken'); // Must have a token
     sessionQuery.descending('createdAt');
     const existingSession = await sessionQuery.first({ useMasterKey: true });
 
@@ -333,65 +334,40 @@ export async function getOrCreateSessionToken(parseUser) {
       }
     }
 
-    // 3. Create a new session using REST Controller
-    // Note: Parse REST API doesn't return sessionToken in creation response,
-    // so we need to query for it after creation
-    const restController = Parse.CoreManager.getRESTController();
-
-    try {
-      await restController.request(
-        'POST',
-        'classes/_Session',
-        {
-          user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
-          createdWith: { action: 'external-auth', authProvider: 'external' },
-          restricted: false,
-          installationId: `external-${parseUser.id}-${Date.now()}`,
-          expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
-        },
-        { useMasterKey: true }
-      );
-    } catch (createError) {
-      // Log but continue - session might already exist or creation partially succeeded
-      console.warn('Session creation via REST may have failed:', createError.message);
+    // 3. Clean up any corrupt sessions (sessions without tokens)
+    const corruptSessionQuery = new Parse.Query(Parse.Session);
+    corruptSessionQuery.equalTo('user', parseUser);
+    corruptSessionQuery.doesNotExist('sessionToken');
+    const corruptSessions = await corruptSessionQuery.find({ useMasterKey: true });
+    if (corruptSessions.length > 0) {
+      console.log(`Cleaning up ${corruptSessions.length} corrupt sessions for user ${parseUser.id}`);
+      await Parse.Object.destroyAll(corruptSessions, { useMasterKey: true });
     }
 
-    // 4. Query for the session we just created (or any valid session)
-    const newSessionQuery = new Parse.Query(Parse.Session);
-    newSessionQuery.equalTo('user', parseUser);
-    newSessionQuery.greaterThan('expiresAt', new Date());
-    newSessionQuery.descending('createdAt');
-    const newSession = await newSessionQuery.first({ useMasterKey: true });
+    // 4. Create a new session via login - this is the ONLY way Parse generates sessionToken
+    // Set a temporary password, login to get session, then the session persists
+    const tempPassword = crypto.randomBytes(32).toString('hex');
+    const username = parseUser.get('username');
 
-    if (newSession) {
-      const token = newSession.get('sessionToken');
-      if (token) {
-        // Cache the new session token
-        sessionTokenCache.set(parseUser.id, {
-          token: token,
-          expiry: Date.now() + SESSION_CACHE_TTL,
-        });
-        return token;
-      }
+    // Update user's password with master key
+    parseUser.set('password', tempPassword);
+    await parseUser.save(null, { useMasterKey: true });
+
+    // Login to create a proper session with sessionToken
+    const loggedInUser = await Parse.User.logIn(username, tempPassword);
+    const sessionToken = loggedInUser.getSessionToken();
+
+    if (sessionToken) {
+      // Cache the new session token
+      sessionTokenCache.set(parseUser.id, {
+        token: sessionToken,
+        expiry: Date.now() + SESSION_CACHE_TTL,
+      });
+      console.log(`Created session via login for user: ${username}`);
+      return sessionToken;
     }
 
-    // 5. Fallback: Try to get session token directly from user object
-    try {
-      const userQuery = new Parse.Query(Parse.User);
-      const freshUser = await userQuery.get(parseUser.id, { useMasterKey: true });
-      const userSessionToken = freshUser.getSessionToken();
-      if (userSessionToken) {
-        sessionTokenCache.set(parseUser.id, {
-          token: userSessionToken,
-          expiry: Date.now() + SESSION_CACHE_TTL,
-        });
-        return userSessionToken;
-      }
-    } catch (userError) {
-      // User fetch failed, continue to error
-    }
-
-    console.error('Failed to create or retrieve session token for user:', parseUser.id);
+    console.error('Login succeeded but no session token returned for user:', parseUser.id);
     return null;
   } catch (error) {
     console.error('Error in getOrCreateSessionToken:', error.message);
