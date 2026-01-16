@@ -62,6 +62,18 @@ const HomeLayout = () => {
             console.log("HomeLayout User Check:", { currentUserId });
 
             if (!currentUserId) {
+              // In external auth mode, user ID might be in sessionStorage instead
+              if (EXTERNAL_AUTH_MODE) {
+                const extUser = sessionStorage.getItem("external_user_info");
+                if (extUser) {
+                  const userData = JSON.parse(extUser);
+                  console.log("Using external user ID:", userData.id);
+                  // Skip Parse validation in external auth mode - JWT handles it
+                  dispatch(sessionStatus(true));
+                  setIsLoader(false);
+                  return;
+                }
+              }
               // eslint-disable-next-line
               throw { message: "No user ID found" };
             }
@@ -76,12 +88,32 @@ const HomeLayout = () => {
               setIsLoader(false);
             } else {
               console.error("Session Failed: User not found");
-              dispatch(sessionStatus(true));
+              // In external auth mode, don't fail if Parse session check fails
+              if (EXTERNAL_AUTH_MODE) {
+                console.warn("Parse session check failed but continuing with external auth");
+                dispatch(sessionStatus(true));
+                setIsLoader(false);
+              } else {
+                dispatch(sessionStatus(true));
+              }
             }
           } catch (error) {
             console.error("error in authentication:", error?.message, error);
             // Session token is invalid or there was an error
-            dispatch(sessionStatus(false));
+            // In external auth mode, this might be OK if JWT is still valid
+            if (EXTERNAL_AUTH_MODE) {
+              const extToken = sessionStorage.getItem("external_auth_token");
+              if (extToken) {
+                console.warn("Parse session invalid but JWT exists, continuing");
+                dispatch(sessionStatus(true));
+                setIsLoader(false);
+              } else {
+                console.error("No valid JWT token, session expired");
+                dispatch(sessionStatus(false));
+              }
+            } else {
+              dispatch(sessionStatus(false));
+            }
           }
         })();
       }
