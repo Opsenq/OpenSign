@@ -103,8 +103,13 @@ export async function externalAuthMiddleware(req, res, next) {
       const hasParseAppId = req.headers['x-parse-application-id'] === 'opensign';
       const isTrustedSource = origin.includes('esign.opsenq.com') || referer.includes('esign.opsenq.com');
 
+      // CRITICAL FIX: Do NOT bypass if we have an external auth header (JWT)
+      // We want to validate the JWT and swap it for a session token even if it looks like a Parse request
+      const hasExternalAuth = !!(authHeader || guestToken);
+
       // If from internal/trusted domain or has valid Parse App ID, let Parse handle it
-      if (sessionToken || isTrustedSource || hasParseAppId || isLocalhost) {
+      // BUT ONLY IF we don't have an external token we need to process
+      if ((sessionToken || isTrustedSource || hasParseAppId || isLocalhost) && !hasExternalAuth) {
         return next();
       }
     }

@@ -318,19 +318,23 @@ if (!process.env.TESTING) {
           await dfSchema.save({ useMasterKey: true });
         }
 
-        // 3. contracts_Document (Fix Permission Denied)
-        try {
-          const docSchema = new Parse.Schema('contracts_Document');
-          await docSchema.get(); // ensure it exists
-          docSchema.setCLP({
-            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-            addField: {}, protectedFields: {}
-          });
-          await docSchema.update({ useMasterKey: true });
-          console.log('Fixed CLPs: contracts_Document');
-        } catch (e) { console.log('Error updating doc schema', e); }
-
+        // Fix CLPs for all
+        const classes = ['partners_TenantCredits', 'partners_DataFiles', 'contracts_Document', 'contracts_Users', 'contracts_Signature', 'contracts_Template'];
+        for (const cls of classes) {
+          const schema = new Parse.Schema(cls);
+          try {
+            await schema.get();
+            schema.setCLP({
+              get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
+              create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
+              addField: {}, protectedFields: {}
+            });
+            await schema.update({ useMasterKey: true });
+            console.log(`Fixed CLPs: ${cls}`);
+          } catch (e) {
+            // console.log(`Error fixing CLPs for ${cls}:`, e.message); // Log error if schema doesn't exist or other issue
+          }
+        }
         console.log('Auto-Schema Fix Complete!');
 
       } catch (err) {
