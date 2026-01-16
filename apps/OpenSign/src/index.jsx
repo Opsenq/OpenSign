@@ -49,38 +49,7 @@ if (EXTERNAL_AUTH_MODE) {
     }
   );
 
-  // Intercept Parse SDK XHR requests to add JWT token
-  // Parse SDK uses XMLHttpRequest internally, so we override it
-  const OriginalXHR = window.XMLHttpRequest;
-  window.XMLHttpRequest = function() {
-    const xhr = new OriginalXHR();
-    const originalOpen = xhr.open;
-    const originalSetRequestHeader = xhr.setRequestHeader;
-    let headers = {};
-    
-    // Track headers being set
-    xhr.setRequestHeader = function(header, value) {
-      headers[header] = value;
-      return originalSetRequestHeader.apply(this, arguments);
-    };
-    
-    // Intercept open to add JWT token before send
-    xhr.open = function(method, url, ...args) {
-      originalOpen.apply(this, [method, url, ...args]);
-      
-      // Only add JWT to Parse API requests (not external URLs)
-      if (url.includes('/classes/') || url.includes('/functions/') || url.includes('/users/')) {
-        const token = getStoredToken();
-        if (token && !headers['Authorization']) {
-          originalSetRequestHeader.call(this, 'Authorization', `Bearer ${token}`);
-        }
-      }
-    };
-    
-    return xhr;
-  };
-  
-  console.log("✅ Parse SDK XHR interceptor configured");
+  console.log("✅ Axios interceptor configured (Parse SDK will use session token)");
 }
 
 if (localStorage.getItem("showUpgradeProgress")) {
