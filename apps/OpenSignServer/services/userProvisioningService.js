@@ -85,7 +85,8 @@ async function createParseUser(claims) {
   // the ExternalAuth adapter validation which is unnecessary for our flow.
 
   // Save with master key to bypass validation
-  await user.save(null, { useMasterKey: true });
+  // Use signUp to ensure a valid session is created internally by Parse
+  await user.signUp(null, { useMasterKey: true });
 
   return user;
 }
