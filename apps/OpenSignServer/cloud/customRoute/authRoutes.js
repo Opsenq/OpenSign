@@ -36,6 +36,18 @@ export async function validateToken(req, res) {
     // This is needed for frontend Parse SDK compatibility
     const sessionToken = await getOrCreateSessionToken(parseUser);
 
+    // CRITICAL: If session token creation failed, we cannot proceed
+    if (!sessionToken) {
+      console.error('Failed to create session token for user:', parseUser.id);
+      return res.status(500).json({
+        valid: false,
+        error: 'Failed to create session. Please try again.',
+        code: 'SESSION_CREATE_FAILED',
+      });
+    }
+
+    console.log('Auth validation successful for user:', parseUser.id, 'sessionToken:', sessionToken.substring(0, 10) + '...');
+
     // Get effective features
     const features = getAllFeatures(claims.features);
 

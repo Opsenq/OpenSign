@@ -71,6 +71,7 @@ async function findExistingUser(externalUserId) {
 
 /**
  * Create a new Parse user for external user
+ * IMPORTANT: Uses signUp() instead of save() to create a valid Parse session
  */
 async function createParseUser(claims) {
   const user = new Parse.User();
@@ -80,12 +81,24 @@ async function createParseUser(claims) {
   user.set('name', claims.name);
   user.set('emailVerified', true); // External auth means verified
 
-  // Note: We don't set authData because we use JWT middleware authentication,
-  // not Parse's built-in session-based auth. Setting authData would trigger
-  // the ExternalAuth adapter validation which is unnecessary for our flow.
-
-  // Save with master key to bypass validation
-  await user.save(null, { useMasterKey: true });
+  // CRITICAL FIX: Use signUp() instead of save()
+  // signUp() creates BOTH the user AND a valid Parse session that the
+  // Parse Server recognizes. save() only creates the user without a session,
+  // and manually inserted sessions into _Session are not recognized by
+  // Parse Server's internal session cache/validation.
+  try {
+    await user.signUp(null, { useMasterKey: true });
+    console.log('User signed up successfully:', user.id, 'sessionToken exists:', !!user.getSessionToken());
+  } catch (signUpError) {
+    // If signUp fails (e.g., duplicate username), fall back to save
+    // This handles the case where user already exists in some edge case
+    if (signUpError.code === 202) { // Username already taken
+      console.log('User already exists, using save instead of signUp');
+      await user.save(null, { useMasterKey: true });
+    } else {
+      throw signUpError;
+    }
+  }
 
   return user;
 }
@@ -269,22 +282,49 @@ export async function deleteUserByExternalId(externalUserId) {
  */
 export async function getOrCreateSessionToken(parseUser) {
   try {
-    // Check if there's an existing session
+    // FIRST: Check if user already has a session token from signUp()
+    // This is the most reliable session token as it's created by Parse internally
+    const existingToken = parseUser.getSessionToken();
+    if (existingToken) {
+      console.log('Using session token from signUp() for user:', parseUser.id);
+      return existingToken;
+    }
+
+    // Check if there's an existing VALID (non-expired) session in the database
     const sessionQuery = new Parse.Query(Parse.Session);
     sessionQuery.equalTo('user', parseUser);
+    sessionQuery.greaterThan('expiresAt', new Date()); // Only get non-expired sessions
     sessionQuery.descending('createdAt');
     const existingSession = await sessionQuery.first({ useMasterKey: true });
 
     if (existingSession) {
+      console.log('Returning existing valid session from DB for user:', parseUser.id);
       return existingSession.get('sessionToken');
     }
 
-    // Create a new session using Parse's internal session creation
-    // We need to create a Session object directly with master key
+    // No valid session exists - we need to create one
+    // The safest way is to log the user in again to get a proper session
+    console.log('No valid session found, creating new session via logIn for user:', parseUser.id);
+
+    // We can use Parse.User.logIn with the stored password... but we don't have it
+    // Instead, we'll create a session using the master key approach
+    // This is a fallback for edge cases where signUp() wasn't used
+
+    // Clean up any expired sessions for this user
+    const expiredQuery = new Parse.Query(Parse.Session);
+    expiredQuery.equalTo('user', parseUser);
+    expiredQuery.lessThanOrEqualTo('expiresAt', new Date());
+    const expiredSessions = await expiredQuery.find({ useMasterKey: true });
+    if (expiredSessions.length > 0) {
+      console.log(`Cleaning up ${expiredSessions.length} expired sessions for user:`, parseUser.id);
+      await Parse.Object.destroyAll(expiredSessions, { useMasterKey: true });
+    }
+
+    // Create a new session - this is a fallback for existing users who were
+    // created with save() instead of signUp()
     const Session = Parse.Object.extend('_Session');
     const session = new Session();
 
-    // Generate a session token
     const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
 
     session.set('sessionToken', sessionToken);
@@ -294,15 +334,20 @@ export async function getOrCreateSessionToken(parseUser) {
     session.set('installationId', null);
     session.set('expiresAt', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year
 
-    // Set ACL to allow only the user to read
-    const acl = new Parse.ACL(parseUser);
+    const acl = new Parse.ACL();
+    acl.setPublicReadAccess(false);
+    acl.setPublicWriteAccess(false);
+    acl.setReadAccess(parseUser.id, true);
+    acl.setWriteAccess(parseUser.id, true);
     session.setACL(acl);
 
     await session.save(null, { useMasterKey: true });
 
+    console.log('Created fallback session for user:', parseUser.id, 'token prefix:', sessionToken.substring(0, 10));
+
     return sessionToken;
   } catch (error) {
-    console.error('Error creating session token:', error.message);
+    console.error('Error creating session token:', error.message, error);
     return null;
   }
 }

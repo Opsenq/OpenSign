@@ -189,11 +189,16 @@ export async function initializeExternalAuth() {
       }
 
       // Initialize Parse SDK with the session token immediately
-      // This is required before calling Cloud logic
+      // This is CRITICAL - if this fails, session validation in HomeLayout will fail
       try {
         await Parse.User.become(result.sessionToken);
+        console.log("Parse.User.become succeeded, current user:", Parse.User.current()?.id);
       } catch (e) {
-        console.warn("Parse.User.become failed (non-fatal):", e);
+        // Log the error but DON'T throw - the session token in localStorage will still work
+        // for API calls. HomeLayout has a fallback to use localStorage.UserInformation
+        console.warn("Parse.User.become failed:", e.message);
+        // Store the session token anyway - the backend session is valid even if become() fails
+        // This can happen if Parse SDK has internal caching issues
       }
 
       // Fetch full extended user details to get TenantId and settings

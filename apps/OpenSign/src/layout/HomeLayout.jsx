@@ -54,32 +54,50 @@ const HomeLayout = () => {
             // Use the session token to validate the user
             const userQuery = new Parse.Query(Parse.User);
             // Fallback to localStorage if Parse.User.current() is null (common in external auth)
-            const currentUserId =
-              Parse?.User?.current()?.id ||
-              JSON.parse(localStorage.getItem("UserInformation") || "{}")
-                .objectId;
+            const parseCurrentUser = Parse?.User?.current();
+            const userInfoStr = localStorage.getItem("UserInformation");
+            const userInfo = userInfoStr ? JSON.parse(userInfoStr) : {};
+            const currentUserId = parseCurrentUser?.id || userInfo.objectId;
+            const sessionToken = localStorage.getItem("accesstoken");
 
-            console.log("HomeLayout User Check:", { currentUserId });
+            console.log("HomeLayout User Check:", {
+              currentUserId,
+              parseCurrentUserId: parseCurrentUser?.id,
+              userInfoObjectId: userInfo.objectId,
+              hasSessionToken: !!sessionToken,
+              sessionTokenPrefix: sessionToken ? sessionToken.substring(0, 10) + '...' : 'null'
+            });
 
             if (!currentUserId) {
+              console.error("No user ID found in Parse.User.current() or UserInformation localStorage");
               // eslint-disable-next-line
-              throw { message: "No user ID found" };
+              throw { message: "No user ID found", code: "NO_USER_ID" };
+            }
+
+            if (!sessionToken) {
+              console.error("No accesstoken found in localStorage");
+              // eslint-disable-next-line
+              throw { message: "No session token found", code: "NO_SESSION_TOKEN" };
             }
 
             const user = await userQuery.get(currentUserId, {
-              sessionToken: localStorage.getItem("accesstoken")
+              sessionToken: sessionToken
             });
             if (user) {
-              console.log("Session Validated Successfully");
+              console.log("Session Validated Successfully for user:", user.id);
               localStorage.setItem("profileImg", user.get("ProfilePic") || "");
               dispatch(sessionStatus(true));
               setIsLoader(false);
             } else {
-              console.error("Session Failed: User not found");
+              console.error("Session Failed: User not found despite no error");
               dispatch(sessionStatus(true));
             }
           } catch (error) {
-            console.error("error in authentication:", error?.message, error);
+            console.error("HomeLayout auth error:", {
+              message: error?.message,
+              code: error?.code,
+              fullError: error
+            });
             // Session token is invalid or there was an error
             dispatch(sessionStatus(false));
           }
