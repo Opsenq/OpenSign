@@ -89,23 +89,13 @@ export async function externalAuthMiddleware(req, res, next) {
       return next();
     }
 
-    // Allow Parse API paths to pass through to Parse Server
+    // Allow ALL Parse API paths to pass through to Parse Server
     // Parse Server will handle its own authentication (session token validation)
-    // This is needed because the frontend Parse SDK sends session tokens in request body
-    // not always in headers
+    // This is needed because the frontend Parse SDK manages its own auth
     const isParseApiPath = PARSE_API_PATHS.some(p => path.startsWith(p));
     if (isParseApiPath) {
-      // Check if request has valid origin from our domain
-      const origin = req.headers.origin || '';
-      const referer = req.headers.referer || '';
-      const publicUrl = req.headers.public_url || process.env.PUBLIC_URL || '';
-
-      // Allow if origin matches our domain or is from same server
-      if (origin && (origin.includes('esign.') || origin.includes('localhost') ||
-          (publicUrl && origin === publicUrl))) {
-        // Let Parse Server validate the request
-        return next();
-      }
+      // Let Parse Server validate the request - it has its own session/auth handling
+      return next();
     }
 
     // Check if this is a guest signer path with valid guest context
