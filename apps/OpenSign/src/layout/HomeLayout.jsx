@@ -43,7 +43,10 @@ const HomeLayout = () => {
     if (localStorage.getItem("accesstoken")) {
 
       // In external auth mode, TenantId might not exist (single user mode), so we skip this check
+      console.log("HomeLayout Auth Check:", { tenantId, EXTERNAL_AUTH_MODE });
+
       if (!tenantId && !EXTERNAL_AUTH_MODE) {
+        console.error("Session Failed: Missing TenantId in standard mode");
         dispatch(sessionStatus(false));
       } else {
         (async () => {
@@ -56,6 +59,8 @@ const HomeLayout = () => {
               JSON.parse(localStorage.getItem("UserInformation") || "{}")
                 .objectId;
 
+            console.log("HomeLayout User Check:", { currentUserId });
+
             if (!currentUserId) {
               // eslint-disable-next-line
               throw { message: "No user ID found" };
@@ -65,14 +70,16 @@ const HomeLayout = () => {
               sessionToken: localStorage.getItem("accesstoken")
             });
             if (user) {
+              console.log("Session Validated Successfully");
               localStorage.setItem("profileImg", user.get("ProfilePic") || "");
               dispatch(sessionStatus(true));
               setIsLoader(false);
             } else {
+              console.error("Session Failed: User not found");
               dispatch(sessionStatus(true));
             }
           } catch (error) {
-            console.error("error in authentication:", error?.message);
+            console.error("error in authentication:", error?.message, error);
             // Session token is invalid or there was an error
             dispatch(sessionStatus(false));
           }

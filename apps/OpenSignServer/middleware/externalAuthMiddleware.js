@@ -56,7 +56,16 @@ export async function externalAuthMiddleware(req, res, next) {
   // Check for guest signer token (for signing flow)
   const guestToken = req.headers['x-guest-token'];
 
+  // Check for Parse Session Token (for Parse SDK requests)
+  const sessionToken = req.headers['x-parse-session-token'];
+
   if (!authHeader && !guestToken) {
+    // If no JWT but we have a Parse Session Token, let it pass to Parse Server
+    // Parse Server will validate the session token itself
+    if (sessionToken) {
+      return next();
+    }
+
     // Check if this is a guest signer path with valid guest context
     if (matchesPath(path, GUEST_SIGNER_PATHS) && req.body?.guestSignerId) {
       // Allow guest signer flow - will be validated in cloud function
