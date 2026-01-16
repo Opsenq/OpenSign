@@ -308,7 +308,7 @@ export async function initializeExternalAuth() {
         localStorage.setItem("_user_role", "User");
       }
 
-      localStorage.setItem("PageLanding", "dashboard");
+      localStorage.setItem("PageLanding", "35KBoSgoAK");
       localStorage.setItem("defaultmenuid", "1");
       localStorage.setItem("pageType", "dashboard");
     }
