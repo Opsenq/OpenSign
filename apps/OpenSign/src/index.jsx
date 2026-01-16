@@ -49,21 +49,38 @@ if (EXTERNAL_AUTH_MODE) {
     }
   );
 
-  // Also set up Parse SDK to send JWT token with requests
-  Parse.CoreManager.getRESTController()._setXHR(() => {
-    const xhr = new XMLHttpRequest();
+  // Intercept Parse SDK XHR requests to add JWT token
+  // Parse SDK uses XMLHttpRequest internally, so we override it
+  const OriginalXHR = window.XMLHttpRequest;
+  window.XMLHttpRequest = function() {
+    const xhr = new OriginalXHR();
     const originalOpen = xhr.open;
+    const originalSetRequestHeader = xhr.setRequestHeader;
+    let headers = {};
     
-    xhr.open = function (method, url, ...args) {
+    // Track headers being set
+    xhr.setRequestHeader = function(header, value) {
+      headers[header] = value;
+      return originalSetRequestHeader.apply(this, arguments);
+    };
+    
+    // Intercept open to add JWT token before send
+    xhr.open = function(method, url, ...args) {
       originalOpen.apply(this, [method, url, ...args]);
-      const token = getStoredToken();
-      if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      
+      // Only add JWT to Parse API requests (not external URLs)
+      if (url.includes('/classes/') || url.includes('/functions/') || url.includes('/users/')) {
+        const token = getStoredToken();
+        if (token && !headers['Authorization']) {
+          originalSetRequestHeader.call(this, 'Authorization', `Bearer ${token}`);
+        }
       }
     };
     
     return xhr;
-  });
+  };
+  
+  console.log("✅ Parse SDK XHR interceptor configured");
 }
 
 if (localStorage.getItem("showUpgradeProgress")) {
