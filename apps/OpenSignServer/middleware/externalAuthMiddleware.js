@@ -68,8 +68,15 @@ export async function externalAuthMiddleware(req, res, next) {
   // Check for Master Key (for internal tools, migrations, and server-side SDK calls)
   const masterKey = req.headers['x-parse-master-key'];
 
-  // Allow localhost (internal docker calls like migrations)
-  const isLocalhost = req.ip === '127.0.0.1' || req.ip === '::1' || req.headers['x-real-ip'] === '127.0.0.1';
+  // Allow localhost and Docker internal network (for migrations and internal calls)
+  const clientIp = req.ip || '';
+  const realIp = req.headers['x-real-ip'] || '';
+  const isLocalhost = clientIp === '127.0.0.1' ||
+    clientIp === '::1' ||
+    realIp === '127.0.0.1' ||
+    clientIp.startsWith('172.') ||  // Docker bridge network
+    clientIp.startsWith('::ffff:172.') ||  // IPv6-mapped Docker IP
+    realIp.startsWith('172.');
 
   if (!authHeader && !guestToken) {
     // Whitelist localhost for internal maintenance
