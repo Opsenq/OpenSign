@@ -197,34 +197,54 @@ export async function initializeExternalAuth() {
       }
 
       // Fetch full extended user details to get TenantId and settings
-      // This matches the logic in Login.jsx
-      try {
-        const extUser = await Parse.Cloud.run("getUserDetails");
-        if (extUser) {
-          const extInfo = extUser.toJSON();
+      // ONLY if we didn't get them from the validation response
+      // We rely on UserRole as the indicator that we have extended info
+      const hasRoleInfo = localStorage.getItem("_user_role");
 
-          // Store Extand_Class (required by DashboardCard, HomeLayout)
-          localStorage.setItem("Extand_Class", JSON.stringify([extInfo]));
+      if (!hasRoleInfo) {
+        try {
+          const extUser = await Parse.Cloud.run("getUserDetails");
+          if (extUser) {
+            const extInfo = extUser.toJSON();
 
-          // Store Tenant details (required by HomeLayout session check)
-          if (extInfo.TenantId) {
-            const tenant = {
-              Id: extInfo.TenantId.objectId || "",
-              Name: extInfo.TenantId.TenantName || ""
-            };
-            localStorage.setItem("TenantId", tenant.Id);
-            localStorage.setItem("TenantName", tenant.Name);
+            // Store Extand_Class (required by DashboardCard, HomeLayout)
+            localStorage.setItem("Extand_Class", JSON.stringify([extInfo]));
+
+            // Store Tenant details (required by HomeLayout session check)
+            if (extInfo.TenantId) {
+              const tenant = {
+                Id: extInfo.TenantId.objectId || "",
+                Name: extInfo.TenantId.TenantName || ""
+              };
+              localStorage.setItem("TenantId", tenant.Id);
+              localStorage.setItem("TenantName", tenant.Name);
+            }
+
+            // Store User Role
+            if (extInfo.UserRole) {
+              const _role = extInfo.UserRole.replace("contracts_", "");
+              localStorage.setItem("_user_role", _role);
+            }
           }
-
-          // Store User Role
-          if (extInfo.UserRole) {
-            const _role = extInfo.UserRole.replace("contracts_", "");
-            localStorage.setItem("_user_role", _role);
-          }
+        } catch (err) {
+          console.error("Failed to fetch extended user details:", err);
+          // Continue anyway, but some features might be limited
         }
-      } catch (err) {
-        console.error("Failed to fetch extended user details:", err);
-        // Continue anyway, but some features might be limited
+      } else {
+        // If we have basic info, minimal Extand_Class setup to prevent errors
+        // We create a minimal mock object if needed
+        const currentUser = Parse.User.current();
+        if (currentUser) {
+          const basicExtUser = {
+            objectId: result.user.extUserId,
+            UserId: { objectId: result.user.id },
+            Email: result.user.email,
+            Name: result.user.name,
+            UserRole: result.user.UserRole,
+            TenantId: result.user.TenantId
+          };
+          localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
+        }
       }
 
       // Set up localStorage for Parse compatibility

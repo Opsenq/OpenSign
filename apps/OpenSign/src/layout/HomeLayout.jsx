@@ -16,6 +16,7 @@ import Loader from "../primitives/Loader";
 import { useTranslation } from "react-i18next";
 import { sessionStatus } from "../redux/reducers/userReducer";
 import SessionExpiredModal from "../primitives/SessionExpiredModal";
+import { EXTERNAL_AUTH_MODE } from "../services/externalAuth";
 
 const HomeLayout = () => {
   const appName = "eSign";
@@ -40,7 +41,9 @@ const HomeLayout = () => {
 
   useEffect(() => {
     if (localStorage.getItem("accesstoken")) {
-      if (!tenantId) {
+
+      // In external auth mode, TenantId might not exist (single user mode), so we skip this check
+      if (!tenantId && !EXTERNAL_AUTH_MODE) {
         dispatch(sessionStatus(false));
       } else {
         (async () => {

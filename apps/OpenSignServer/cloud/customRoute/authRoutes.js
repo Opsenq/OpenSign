@@ -50,6 +50,8 @@ export async function validateToken(req, res) {
         externalUserId: claims.external_user_id,
         email: claims.email,
         name: claims.name,
+        UserRole: extUser.get('UserRole'),
+        TenantId: extUser.get('TenantId'),
       },
       sessionToken, // Parse session token for frontend compatibility
       features,
