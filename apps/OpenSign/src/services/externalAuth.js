@@ -74,11 +74,12 @@ export function getAuthHeader() {
  * @returns {Promise<Object>} User info if valid
  */
 export async function validateToken(token) {
-  const baseUrl = localStorage.getItem("baseUrl") || "/api/";
+  // Auth routes are mounted at /api/, NOT /api/app/ (which is Parse routes)
+  const authBaseUrl = "/api/";
 
   try {
     const response = await axios.post(
-      `${baseUrl}auth/validate`,
+      `${authBaseUrl}auth/validate`,
       {},
       {
         headers: {
