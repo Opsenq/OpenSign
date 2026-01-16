@@ -63,14 +63,18 @@ async function findExistingUser(externalUserId) {
 
   if (!parseUser) return null;
 
-  // Get extended user record
+  // Get extended user record with TenantId included
   const extUserQuery = new Parse.Query('contracts_Users');
   extUserQuery.equalTo('UserId', parseUser);
+  extUserQuery.include('TenantId'); // Include tenant pointer
   const extUser = await extUserQuery.first({ useMasterKey: true });
 
   if (!extUser) return null;
 
-  const result = { parseUser, extUser };
+  // Get tenant from the extended user
+  const tenant = extUser.get('TenantId');
+
+  const result = { parseUser, extUser, tenant };
 
   // Cache the result
   userCache.set(externalUserId, {
@@ -115,23 +119,50 @@ async function createParseUser(claims) {
 }
 
 /**
- * Create extended user record (contracts_Users)
- * Minimal fields only - no org/team/tenant
+ * Create a tenant for the external user (required for document ACLs)
  */
-async function createExtendedUser(parseUser, claims) {
+async function createTenant(parseUser, claims) {
+  const Tenant = Parse.Object.extend('partners_Tenant');
+  const tenant = new Tenant();
+
+  tenant.set('UserId', parseUser);
+  tenant.set('TenantName', claims.name || 'External User');
+  tenant.set('EmailAddress', claims.email);
+  tenant.set('IsActive', true);
+  tenant.set('CreatedBy', parseUser);
+
+  // Set ACL - user can read their own tenant
+  const acl = new Parse.ACL();
+  acl.setReadAccess(parseUser.id, true);
+  acl.setWriteAccess(parseUser.id, true);
+  tenant.setACL(acl);
+
+  await tenant.save(null, { useMasterKey: true });
+
+  return tenant;
+}
+
+/**
+ * Create extended user record (contracts_Users)
+ * Now includes TenantId for proper ACL access
+ */
+async function createExtendedUser(parseUser, claims, tenant) {
   const ExtUser = Parse.Object.extend('contracts_Users');
   const extUser = new ExtUser();
 
-  // Set minimal required fields
+  // Set required fields including TenantId
   extUser.set('UserId', parseUser);
   extUser.set('Email', claims.email);
   extUser.set('Name', claims.name);
   extUser.set('ExternalUserId', claims.external_user_id);
-  extUser.set('UserRole', 'contracts_User'); // Default role
+  extUser.set('UserRole', 'contracts_Admin'); // Admin role for full access
   extUser.set('IsDisabled', false);
   extUser.set('CreatedBy', parseUser);
 
-  // Set ACL - only this user can read/write their own record
+  // Critical: Set TenantId for document ACL access
+  extUser.set('TenantId', tenant);
+
+  // Set ACL - user can read/write their own record
   const acl = new Parse.ACL();
   acl.setPublicReadAccess(false);
   acl.setPublicWriteAccess(false);
@@ -178,6 +209,20 @@ export async function provisionOrGetUser(claims) {
   if (existing) {
     // Update user info if changed
     await updateUserIfNeeded(existing, claims);
+
+    // Migration: Create tenant if user doesn't have one (for pre-existing external auth users)
+    if (!existing.tenant && existing.extUser) {
+      console.log(`Creating missing tenant for existing user: ${external_user_id}`);
+      const tenant = await createTenant(existing.parseUser, claims);
+      existing.extUser.set('TenantId', tenant);
+      existing.extUser.set('UserRole', 'contracts_Admin'); // Ensure admin role
+      await existing.extUser.save(null, { useMasterKey: true });
+      existing.tenant = tenant;
+
+      // Clear cache to refresh with new tenant
+      userCache.delete(external_user_id);
+    }
+
     return existing;
   }
 
@@ -188,12 +233,17 @@ export async function provisionOrGetUser(claims) {
 
   try {
     const parseUser = await createParseUser(claims);
-    const extUser = await createExtendedUser(parseUser, claims);
+
+    // Create tenant first (required for document ACLs)
+    const tenant = await createTenant(parseUser, claims);
+
+    // Create extended user with tenant reference
+    const extUser = await createExtendedUser(parseUser, claims, tenant);
 
     // Create default signature record
     await createDefaultSignature(parseUser);
 
-    result = { parseUser, extUser };
+    result = { parseUser, extUser, tenant };
   } catch (error) {
     // Handle Race Condition: User created by another request in the meantime
     if (error.code === 202 || error.message.includes('already exists')) {

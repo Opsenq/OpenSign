@@ -5,6 +5,12 @@ import { sessionStatus } from "../redux/reducers/userReducer";
 import Parse from "parse";
 import ModalUi from "./ModalUi";
 
+// Check if external auth mode is enabled
+const EXTERNAL_AUTH_MODE =
+  import.meta.env.VITE_EXTERNAL_AUTH_MODE === "true" || false;
+const PARENT_APP_URL =
+  import.meta.env.VITE_PARENT_APP_URL || "https://utility.opsenq.com";
+
 const SessionExpiredModal = () => {
   const { t } = useTranslation();
   const location = useLocation();
@@ -19,7 +25,15 @@ const SessionExpiredModal = () => {
     } finally {
       localStorage.removeItem("accesstoken");
       dispatch(sessionStatus(true));
-      navigate("/", { replace: true, state: { from: location } });
+
+      if (EXTERNAL_AUTH_MODE) {
+        // In external auth mode, redirect back to parent app
+        // Clear session storage tokens
+        sessionStorage.removeItem("external_auth_token");
+        window.location.href = PARENT_APP_URL;
+      } else {
+        navigate("/", { replace: true, state: { from: location } });
+      }
     }
   };
 
@@ -28,7 +42,7 @@ const SessionExpiredModal = () => {
       <div className="flex flex-col justify-center items-center py-4 md:py-5 gap-5">
         <p className="text-xl font-medium">{t("session-expired")}</p>
         <button onClick={handleLoginBtn} className="op-btn op-btn-neutral">
-          {t("login")}
+          {EXTERNAL_AUTH_MODE ? t("return-to-app") || "Return to Main App" : t("login")}
         </button>
       </div>
     </ModalUi>
@@ -36,3 +50,4 @@ const SessionExpiredModal = () => {
 };
 
 export default SessionExpiredModal;
+
