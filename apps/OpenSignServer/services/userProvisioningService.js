@@ -161,13 +161,30 @@ export async function provisionOrGetUser(claims) {
   // Create new user
   console.log(`Provisioning new user for external_user_id: ${external_user_id}`);
 
-  const parseUser = await createParseUser(claims);
-  const extUser = await createExtendedUser(parseUser, claims);
+  let result;
 
-  // Create default signature record
-  await createDefaultSignature(parseUser);
+  try {
+    const parseUser = await createParseUser(claims);
+    const extUser = await createExtendedUser(parseUser, claims);
 
-  const result = { parseUser, extUser };
+    // Create default signature record
+    await createDefaultSignature(parseUser);
+
+    result = { parseUser, extUser };
+  } catch (error) {
+    // Handle Race Condition: User created by another request in the meantime
+    if (error.code === 202 || error.message.includes('already exists')) {
+      console.warn(`Race condition: User ${external_user_id} already exists, fetching...`);
+      const existing = await findExistingUser(external_user_id);
+      if (existing) {
+        await updateUserIfNeeded(existing, claims);
+        return existing;
+      }
+    }
+    // Re-throw if it's a real DB error or fallback failed
+    console.error('User provisioning failed:', error);
+    throw error;
+  }
 
   // Cache the new user
   userCache.set(external_user_id, {
@@ -303,7 +320,8 @@ export async function getOrCreateSessionToken(parseUser) {
 
     return sessionToken;
   } catch (error) {
-    console.error('Error creating session token:', error.message);
+    console.error('Error creating session token (Manual Strategy):', error);
+    if (error.code) console.error('Error Code:', error.code);
     return null;
   }
 }
