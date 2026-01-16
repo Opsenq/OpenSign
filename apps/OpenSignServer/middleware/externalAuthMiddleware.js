@@ -26,6 +26,12 @@ const GUEST_SIGNER_PATHS = [
   '/api/app/functions/triggerevent',
 ];
 
+// Parse API paths that handle their own session validation
+const PARSE_API_PATHS = [
+  '/app/',
+  '/api/app/',
+];
+
 /**
  * Check if path matches any pattern in the list
  */
@@ -80,6 +86,14 @@ export async function externalAuthMiddleware(req, res, next) {
     // Parse Server will validate the session token itself
     if (sessionToken) {
       return next();
+    }
+
+    // Check if this is a standard Parse API call with valid session or from trusted origin
+    if (matchesPath(path, PARSE_API_PATHS)) {
+      // If from internal/trusted domain or has session token, let Parse handle it
+      if (sessionToken || req.headers['origin'] === 'https://esign.opsenq.com' || isLocalhost) {
+        return next();
+      }
     }
 
     // Check if this is a guest signer path with valid guest context

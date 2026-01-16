@@ -191,9 +191,13 @@ export async function initializeExternalAuth() {
       // Initialize Parse SDK with the session token immediately
       // This is required before calling Cloud logic
       try {
+        console.log("Attempting Parse.User.become with token:", result.sessionToken);
         await Parse.User.become(result.sessionToken);
+        console.log("Parse.User.become success");
       } catch (e) {
-        console.warn("Parse.User.become failed (non-fatal):", e);
+        console.error("CRITICAL: Parse.User.become failed:", e);
+        // This is fatal - we cannot proceed without SDK session
+        throw new Error(`SDK Login Failed: ${e.message}`);
       }
 
       // Fetch full extended user details to get TenantId and settings
