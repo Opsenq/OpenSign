@@ -62,7 +62,15 @@ export async function externalAuthMiddleware(req, res, next) {
   // Check for Master Key (for internal tools, migrations, and server-side SDK calls)
   const masterKey = req.headers['x-parse-master-key'];
 
+  // Allow localhost (internal docker calls like migrations)
+  const isLocalhost = req.ip === '127.0.0.1' || req.ip === '::1' || req.headers['x-real-ip'] === '127.0.0.1';
+
   if (!authHeader && !guestToken) {
+    // Whitelist localhost for internal maintenance
+    if (isLocalhost) {
+      return next();
+    }
+
     // If using Master Key, let it pass to Parse Server (it verifies the key)
     if (masterKey) {
       return next();

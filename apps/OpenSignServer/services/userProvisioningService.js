@@ -307,9 +307,7 @@ export async function getOrCreateSessionToken(parseUser) {
     session.set('installationId', null);
     session.set('expiresAt', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year
 
-    // Set ACL to allow only the user to read
-    const acl = new Parse.ACL(parseUser);
-    session.setACL(acl);
+
 
     await session.save(null, { useMasterKey: true });
 
