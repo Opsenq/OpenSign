@@ -42,6 +42,8 @@ export async function validateToken(req, res) {
     // Get rate limit status
     const rateLimits = getRateLimitStatus(claims.external_user_id, claims.rate_limits);
 
+    console.log(`[ValidationSuccess] Returning sessionToken: ${sessionToken ? sessionToken.substring(0, 5) + '...' : 'NULL/UNDEFINED'} for user ${claims.external_user_id}`);
+
     return res.status(200).json({
       valid: true,
       user: {
