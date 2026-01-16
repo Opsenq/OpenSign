@@ -6,6 +6,7 @@ import { saveTourSteps } from "../redux/reducers/TourStepsReducer";
 import dashboardJson from "../json/dashboardJson";
 import Loader from "../primitives/Loader";
 import { useTranslation } from "react-i18next";
+import { isAuthenticated } from "../services/externalAuth";
 
 const Dashboard = () => {
   const { t } = useTranslation();
@@ -16,7 +17,8 @@ const Dashboard = () => {
   const [loading, setloading] = useState(true);
 
   useEffect(() => {
-    if (localStorage.getItem("accesstoken")) {
+    // Check auth using proper method (handles both external auth and standard auth)
+    if (isAuthenticated()) {
       if (id !== undefined) {
         getDashboard(id);
       } else {
