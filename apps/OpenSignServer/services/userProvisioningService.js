@@ -297,26 +297,27 @@ export async function getOrCreateSessionToken(parseUser) {
       return existingSession.get('sessionToken');
     }
 
-    // Create a new session using generic Parse.Object to bypass read-only restrictions
-    // We need to create a Session object directly with master key
-    const session = new Parse.Object('_Session');
+    // Use REST Controller to bypass SDK readonly restrictions on _Session class
+    // and ensure we get the generated sessionToken back immediately.
+    const restController = Parse.CoreManager.getRESTController();
+    const response = await restController.request(
+      'POST',
+      'classes/_Session',
+      {
+        user: { __type: 'Pointer', className: '_User', objectId: parseUser.id },
+        createdWith: { action: 'external-auth', authProvider: 'external' },
+        restricted: false,
+        installationId: null,
+        expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
+      },
+      { useMasterKey: true }
+    );
 
-    session.set('user', parseUser);
-    session.set('createdWith', { action: 'external-auth', authProvider: 'external' });
-    session.set('restricted', false);
-    session.set('installationId', null);
-    session.set('expiresAt', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)); // 1 year
-
-
-
-    await session.save(null, { useMasterKey: true });
-
-    // Ensure we have the token (sometimes save() doesn't return special fields)
-    if (!session.get('sessionToken')) {
-      await session.fetch({ useMasterKey: true });
+    if (!response || !response.sessionToken) {
+      throw new Error('Failed to retrieve session token from REST response');
     }
 
-    return session.get('sessionToken');
+    return response.sessionToken;
   } catch (error) {
     console.error('Error creating session token (Manual Strategy):', error);
     if (error.code) console.error('Error Code:', error.code);
