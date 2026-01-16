@@ -81,6 +81,8 @@ export async function externalAuthMiddleware(req, res, next) {
       return next();
     }
 
+    console.error('Blocking Request. Headers:', JSON.stringify(req.headers, null, 2));
+
     return res.status(401).json({
       error: 'Unauthorized',
       message: 'No authorization token provided',

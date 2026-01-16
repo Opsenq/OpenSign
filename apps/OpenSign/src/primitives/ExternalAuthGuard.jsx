@@ -31,13 +31,8 @@ function ExternalAuthGuard({ children }) {
       return;
     }
 
-    // Check if already authenticated
-    if (isAuthenticated()) {
-      setAuthState("authenticated");
-      return;
-    }
-
-    // Check for token in URL
+    // Check for token in URL - PRIORITY 1
+    // Always validate if a new token is provided, even if we have an existing session
     const urlToken = getTokenFromUrl();
     if (urlToken) {
       try {
@@ -51,6 +46,13 @@ function ExternalAuthGuard({ children }) {
         });
         return;
       }
+    }
+
+    // Check if already authenticated - PRIORITY 2
+    // Only use existing session if no new token is provided
+    if (isAuthenticated()) {
+      setAuthState("authenticated");
+      return;
     }
 
     // No token and not authenticated - redirect to error
