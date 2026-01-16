@@ -294,7 +294,12 @@ export async function getOrCreateSessionToken(parseUser) {
     const existingSession = await sessionQuery.first({ useMasterKey: true });
 
     if (existingSession) {
-      return existingSession.get('sessionToken');
+      const token = existingSession.get('sessionToken');
+      if (token) {
+        return token;
+      }
+      console.warn('Found corrupt session (no token). Destroying:', existingSession.id);
+      await existingSession.destroy({ useMasterKey: true });
     }
 
     // Use REST Controller to bypass SDK readonly restrictions on _Session class
