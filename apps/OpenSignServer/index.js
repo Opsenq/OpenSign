@@ -240,19 +240,13 @@ if (!process.env.TESTING) {
   // Mount the API at generic mount point
   app.use(mountPath, api);
 
-  // CRITICAL FIX: Also mount at /api/app in case Caddy forwards the path without rewriting
-  if (mountPath !== '/api/app') {
-    console.log('Mounting API additionally at /api/app to handle proxy routing');
-    app.use('/api/app', api);
-  }
+  // Parse Server plays nicely with the rest of your web routes
+  app.get('/', function (req, res) {
+    res.status(200).send('I am not dreaming. I am here for you.');
+  });
 }
 // Mount your custom express app
 app.use('/', customRoute);
-
-// Parse Server plays nicely with the rest of your web routes
-app.get('/', function (req, res) {
-  res.status(200).send('I am not dreaming. I am here for you.');
-});
 
 if (!process.env.TESTING) {
   const port = process.env.PORT || 8080;
