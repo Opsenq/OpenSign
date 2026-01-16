@@ -47,7 +47,18 @@ const HomeLayout = () => {
           try {
             // Use the session token to validate the user
             const userQuery = new Parse.Query(Parse.User);
-            const user = await userQuery.get(Parse?.User?.current()?.id, {
+            // Fallback to localStorage if Parse.User.current() is null (common in external auth)
+            const currentUserId =
+              Parse?.User?.current()?.id ||
+              JSON.parse(localStorage.getItem("UserInformation") || "{}")
+                .objectId;
+
+            if (!currentUserId) {
+              // eslint-disable-next-line
+              throw { message: "No user ID found" };
+            }
+
+            const user = await userQuery.get(currentUserId, {
               sessionToken: localStorage.getItem("accesstoken")
             });
             if (user) {
