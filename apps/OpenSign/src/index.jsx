@@ -25,10 +25,19 @@ if (EXTERNAL_AUTH_MODE) {
   
   axios.interceptors.request.use(
     (config) => {
+      // Add JWT token if available (for /api/auth routes)
       const token = getStoredToken();
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+      
+      // CRITICAL FIX: Also add Parse session token for Parse API routes
+      // This allows requests to work even after JWT expires
+      const parseSessionToken = localStorage.getItem("accesstoken");
+      if (parseSessionToken) {
+        config.headers["X-Parse-Session-Token"] = parseSessionToken;
+      }
+      
       return config;
     },
     (error) => {

@@ -63,7 +63,16 @@ export async function externalAuthMiddleware(req, res, next) {
   const guestToken = req.headers['x-guest-token'];
 
   // Check for Parse Session Token (for Parse SDK requests)
-  const sessionToken = req.headers['x-parse-session-token'];
+  // Express lowercases all header names, so this should work
+  const sessionToken = req.headers['x-parse-session-token'] || req.get('X-Parse-Session-Token');
+  
+  // DEBUG: Log what we received
+  if (path.includes('contracts_Document')) {
+    console.log('[AUTH MIDDLEWARE] Path:', path);
+    console.log('[AUTH MIDDLEWARE] Session Token:', sessionToken ? 'FOUND' : 'NOT FOUND');
+    console.log('[AUTH MIDDLEWARE] Auth Header:', authHeader ? 'FOUND' : 'NOT FOUND');
+    console.log('[AUTH MIDDLEWARE] All Headers:', Object.keys(req.headers));
+  }
 
   // Check for Master Key (for internal tools, migrations, and server-side SDK calls)
   const masterKey = req.headers['x-parse-master-key'];
