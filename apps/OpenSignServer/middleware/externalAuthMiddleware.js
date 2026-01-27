@@ -78,6 +78,12 @@ export async function externalAuthMiddleware(req, res, next) {
     clientIp.startsWith('::ffff:172.') ||  // IPv6-mapped Docker IP
     realIp.startsWith('172.');
 
+  // FIX: If we have a Parse Session Token, skip JWT validation entirely
+  // Parse Server will validate the session token itself (which doesn't expire like JWT)
+  if (sessionToken) {
+    return next();
+  }
+
   if (!authHeader && !guestToken) {
     // Whitelist localhost for internal maintenance
     if (isLocalhost) {
@@ -86,12 +92,6 @@ export async function externalAuthMiddleware(req, res, next) {
 
     // If using Master Key, let it pass to Parse Server (it verifies the key)
     if (masterKey) {
-      return next();
-    }
-
-    // If no JWT but we have a Parse Session Token, let it pass to Parse Server
-    // Parse Server will validate the session token itself
-    if (sessionToken) {
       return next();
     }
 
