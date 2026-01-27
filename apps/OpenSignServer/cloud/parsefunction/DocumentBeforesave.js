@@ -1,7 +1,17 @@
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from '../../Utils.js';
 
 async function DocumentBeforesave(request) {
+  console.log('[BEFORESAVE] Creating new document');
+  console.log('[BEFORESAVE] request.user:', request.user ? request.user.id : 'UNDEFINED');
+  console.log('[BEFORESAVE] CreatedBy from object:', request.object.get('CreatedBy'));
+  
   if (!request.original) {
+    // FIX: Set CreatedBy based on authenticated user (from session token)
+    // This avoids permission denied errors when client tries to set it
+    if (request.user && !request.object.get('CreatedBy')) {
+      request.object.set('CreatedBy', request.user);
+    }
+    
     const validations = [
       { field: 'Name', max: MAX_NAME_LENGTH },
       { field: 'Note', max: MAX_NOTE_LENGTH },

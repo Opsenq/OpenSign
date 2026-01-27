@@ -930,7 +930,8 @@ export const createDocument = async (
         className: "contracts_Users",
         objectId: extUserId
       },
-      CreatedBy: { __type: "Pointer", className: "_User", objectId: creatorId },
+      // FIX: Don't send CreatedBy - Parse Server sets it automatically based on session token
+      // CreatedBy: { __type: "Pointer", className: "_User", objectId: creatorId },
       Signers: signers,
       SendinOrder: Doc?.SendinOrder || false,
       AutomaticReminders: Doc?.AutomaticReminders || false,
