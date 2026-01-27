@@ -2,6 +2,8 @@ async function DocumentAftersave(request) {
   try {
     if (!request.original) {
       console.log('new entry is insert in contracts_Document');
+      console.log('[AFTERSAVE] request.user exists:', !!request.user);
+      console.log('[AFTERSAVE] CreatedBy:', request.object.get('CreatedBy'));
       const createdAt = request.object.get('createdAt');
       const Folder = request.object.get('Type');
       const ip = request?.headers?.['x-real-ip'] || '';
@@ -52,19 +54,19 @@ async function DocumentAftersave(request) {
       if (signers && signers.length > 0) {
         await updateAclDoc(request.object.id);
       } else {
-        if (request?.object?.id && request.user) {
+        // FIX: Even without request.user, we should set ACL based on CreatedBy
+        if (request?.object?.id) {
           await updateSelfDoc(request.object.id);
         }
       }
     } else {
-      if (request?.user) {
-        const signers = request.object.get('Signers');
-        if (signers && signers.length > 0) {
-          await updateAclDoc(request.object.id);
-        } else {
-          if (request?.object?.id) {
-            await updateSelfDoc(request.object.id);
-          }
+      // For updates, also don't require request.user
+      const signers = request.object.get('Signers');
+      if (signers && signers.length > 0) {
+        await updateAclDoc(request.object.id);
+      } else {
+        if (request?.object?.id) {
+          await updateSelfDoc(request.object.id);
         }
       }
     }
@@ -124,6 +126,13 @@ async function DocumentAftersave(request) {
     const res = JSON.parse(JSON.stringify(updateACL));
     // console.log("res");
     // console.log(JSON.stringify(res));
+    
+    // FIX: Check if CreatedBy exists before setting ACL
+    if (!res?.CreatedBy?.objectId) {
+      console.log('[AFTERSAVE] No CreatedBy found, skipping ACL update');
+      return;
+    }
+    
     const newACL = new Parse.ACL();
     newACL.setPublicReadAccess(false);
     newACL.setPublicWriteAccess(false);
@@ -132,7 +141,7 @@ async function DocumentAftersave(request) {
       newACL.setWriteAccess(res?.CreatedBy?.objectId, true);
     }
     updateACL.setACL(newACL);
-    updateACL.save(null, { useMasterKey: true });
+    await updateACL.save(null, { useMasterKey: true });
   }
 }
 
