@@ -55,24 +55,23 @@ export async function externalAuthMiddleware(req, res, next) {
   if (matchesPath(path, PUBLIC_PATHS)) {
     return next();
   }
+  
+  // Check for Parse Session Token (for Parse SDK requests)
+  // Express lowercases all header names
+  const sessionToken = req.headers['x-parse-session-token'];
+  
+  // CRITICAL FIX: If we have a Parse Session Token, bypass external auth middleware completely
+  // Let Parse Server handle the authentication via its own session validation
+  if (sessionToken) {
+    console.log('[AUTH BYPASS] Parse session token found, skipping external auth');
+    return next();
+  }
 
   // Get token from Authorization header
   const authHeader = req.headers.authorization;
 
   // Check for guest signer token (for signing flow)
   const guestToken = req.headers['x-guest-token'];
-
-  // Check for Parse Session Token (for Parse SDK requests)
-  // Express lowercases all header names, so this should work
-  const sessionToken = req.headers['x-parse-session-token'] || req.get('X-Parse-Session-Token');
-  
-  // DEBUG: Log what we received
-  if (path.includes('contracts_Document')) {
-    console.log('[AUTH MIDDLEWARE] Path:', path);
-    console.log('[AUTH MIDDLEWARE] Session Token:', sessionToken ? 'FOUND' : 'NOT FOUND');
-    console.log('[AUTH MIDDLEWARE] Auth Header:', authHeader ? 'FOUND' : 'NOT FOUND');
-    console.log('[AUTH MIDDLEWARE] All Headers:', Object.keys(req.headers));
-  }
 
   // Check for Master Key (for internal tools, migrations, and server-side SDK calls)
   const masterKey = req.headers['x-parse-master-key'];
@@ -86,12 +85,6 @@ export async function externalAuthMiddleware(req, res, next) {
     clientIp.startsWith('172.') ||  // Docker bridge network
     clientIp.startsWith('::ffff:172.') ||  // IPv6-mapped Docker IP
     realIp.startsWith('172.');
-
-  // FIX: If we have a Parse Session Token, skip JWT validation entirely
-  // Parse Server will validate the session token itself (which doesn't expire like JWT)
-  if (sessionToken) {
-    return next();
-  }
 
   if (!authHeader && !guestToken) {
     // Whitelist localhost for internal maintenance
