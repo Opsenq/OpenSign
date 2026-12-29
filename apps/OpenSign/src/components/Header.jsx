@@ -7,6 +7,8 @@ import Parse from "parse";
 import { useWindowSize } from "../hook/useWindowSize";
 import {
   getAppLogo,
+  getParentAppUrl,
+  getSupportUrl,
   openInNewTab,
   saveLanguageInLocal
 } from "../constant/Utils";
@@ -15,7 +17,8 @@ import { appInfo } from "../constant/appinfo";
 import { useDispatch } from "react-redux";
 import { toggleSidebar } from "../redux/reducers/sidebarReducer";
 import { sessionStatus } from "../redux/reducers/userReducer";
-import { EXTERNAL_AUTH_MODE } from "../services/externalAuth";
+import { EXTERNAL_AUTH_MODE, logout } from "../services/externalAuth";
+import { DEFAULT_DASHBOARD_PATH } from "../constant/const";
 
 const Header = ({ isConsole, setIsLoggingOut }) => {
   const { t, i18n } = useTranslation();
@@ -64,6 +67,14 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
   const handleLogout = async () => {
     setIsOpen(false);
     setIsLoggingOut(true);
+    if (EXTERNAL_AUTH_MODE) {
+      // Clears tab identity + legacy local auth and revokes the Parse session,
+      // then redirects to /auth-error?reason=logged_out. Never leave the
+      // sessionStorage JWT behind (that used to loop through the guard).
+      await logout();
+      setIsLoggingOut(false);
+      return;
+    }
     try {
       await Parse.User.logOut();
     } catch (err) {
@@ -142,7 +153,7 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
         </div>
         <div className="flex-1 ml-2">
           <div
-            onClick={() => navigate("/dashboard/35KBoSgoAK")}
+            onClick={() => navigate(DEFAULT_DASHBOARD_PATH)}
             className="h-[25px] md:h-[40px] w-auto overflow-hidden cursor-pointer"
           >
             {applogo && (
@@ -205,7 +216,7 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
                 <>
                   <li
                     onClick={() =>
-                      openInNewTab(window?.RUNTIME_ENV?.VITE_SUPPORT_URL || "https://opsenq.com/support")
+                      openInNewTab(getSupportUrl("https://opsenq.com/support"))
                     }
                   >
                     <span>
@@ -222,17 +233,19 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
                       <i className="fa-light fa-user"></i> {t("profile")}
                     </span>
                   </li>
-                  <li
-                    onClick={() => {
-                      setIsOpen(false);
-                      navigate("/changepassword");
-                    }}
-                  >
-                    <span>
-                      <i className="fa-light fa-lock"></i>{" "}
-                      {t("change-password")}
-                    </span>
-                  </li>
+                  {!EXTERNAL_AUTH_MODE && (
+                    <li
+                      onClick={() => {
+                        setIsOpen(false);
+                        navigate("/changepassword");
+                      }}
+                    >
+                      <span>
+                        <i className="fa-light fa-lock"></i>{" "}
+                        {t("change-password")}
+                      </span>
+                    </li>
+                  )}
                   <li
                     onClick={() => {
                       setIsOpen(false);
@@ -258,7 +271,7 @@ const Header = ({ isConsole, setIsLoggingOut }) => {
               )}
               {EXTERNAL_AUTH_MODE && (
                 <li onClick={() => {
-                  window.location.href = window?.RUNTIME_ENV?.VITE_PARENT_APP_URL || import.meta.env.VITE_PARENT_APP_URL || "/";
+                  window.location.href = getParentAppUrl();
                 }}>
                   <span>
                     <i className="fa-light fa-arrow-left"></i>{" "}

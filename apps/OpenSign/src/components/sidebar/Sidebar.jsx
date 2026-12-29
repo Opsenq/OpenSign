@@ -11,6 +11,7 @@ import {
   setSelectedMenu,
   toggleSidebar
 } from "../../redux/reducers/sidebarReducer";
+import { EXTERNAL_AUTH_MODE } from "../../services/externalAuth";
 
 const Sidebar = () => {
   const { width } = useWindowSize();
@@ -50,8 +51,13 @@ const Sidebar = () => {
           if (item.title !== "Settings") return item;
           const newItem = { ...item };
           const baseChildren = isAdmin ? subSetting : subSetting?.slice(0, 1);
+          // External users have no organisation/teams; the Users admin page
+          // (and AddUser) cannot work for them. Preferences remains useful.
+          const allowedChildren = EXTERNAL_AUTH_MODE
+            ? baseChildren.filter((child) => child.objectId !== "users")
+            : baseChildren;
             const mysignature = newItem.children.slice(0, 1);
-            newItem.children = [...mysignature, ...baseChildren];
+            newItem.children = [...mysignature, ...allowedChildren];
           return newItem;
         });
         setmenuList(newSidebarList);

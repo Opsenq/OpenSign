@@ -43,13 +43,25 @@ const AddUser = (props) => {
 
   const getTeamList = async () => {
     setFormdata((prev) => ({ ...prev, password: generatePassword(12) }));
-    const teamRes = await Parse.Cloud.run("getteams", { active: true });
-    if (teamRes.length > 0) {
-      const _teamRes = JSON.parse(JSON.stringify(teamRes));
-      setTeamList(_teamRes);
-        const allUserId =
-          _teamRes.find((x) => x.Name === "All Users")?.objectId || "";
-        setFormdata((prev) => ({ ...prev, team: allUserId }));
+    try {
+      // External-auth users have no OrganisationId/teams. getteams dereferences
+      // extUser.OrganizationId server-side, so skip the call when it is absent.
+      const localUser = JSON.parse(
+        localStorage.getItem("Extand_Class") || "[]"
+      )?.[0];
+      if (!localUser?.OrganizationId?.objectId) {
+        return;
+      }
+      const teamRes = await Parse.Cloud.run("getteams", { active: true });
+      if (teamRes.length > 0) {
+        const _teamRes = JSON.parse(JSON.stringify(teamRes));
+        setTeamList(_teamRes);
+          const allUserId =
+            _teamRes.find((x) => x.Name === "All Users")?.objectId || "";
+          setFormdata((prev) => ({ ...prev, team: allUserId }));
+      }
+    } catch (err) {
+      console.log("Err in getTeamList", err);
     }
   };
   const checkUserExist = async () => {

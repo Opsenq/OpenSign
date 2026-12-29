@@ -17,6 +17,7 @@ import ModalUi from "../primitives/ModalUi";
 import Loader from "../primitives/Loader";
 import { useTranslation } from "react-i18next";
 import SelectLanguage from "../components/pdf/SelectLanguage";
+import { EXTERNAL_AUTH_MODE } from "../services/externalAuth";
 
 function UserProfile() {
   const navigate = useNavigate();
@@ -455,17 +456,19 @@ function UserProfile() {
               >
                 {editmode ? t("save") : t("edit")}
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  editmode ? handleCancel() : navigate("/changepassword")
-                }
-                className={
-                      `op-btn ${editmode ? "op-btn-ghost w-[100px]" : "op-btn-secondary"}`
-                }
-              >
-                {editmode ? t("cancel") : t("change-password")}
-              </button>
+              {(!EXTERNAL_AUTH_MODE || editmode) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    editmode ? handleCancel() : navigate("/changepassword")
+                  }
+                  className={
+                        `op-btn ${editmode ? "op-btn-ghost w-[100px]" : "op-btn-secondary"}`
+                  }
+                >
+                  {editmode ? t("cancel") : t("change-password")}
+                </button>
+              )}
               <button
                 onClick={() => handleDeleteAccountBtn()}
                 className="op-link op-link-accent text-sm mx-2"

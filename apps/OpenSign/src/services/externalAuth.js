@@ -4,8 +4,12 @@
  * Handles token-based authentication from parent app.
  * No login UI - token is passed via URL or header.
  */
+// Installed before Parse (or any component) reads identity state.
+import { clearTabScopedStorage } from "../utils/tabScopedStorage";
 import axios from "axios";
 import Parse from "parse";
+import { jwtDecode } from "jwt-decode";
+import { AUTH_ERROR_PATH, DEFAULT_DASHBOARD_ID } from "../constant/const";
 
 // External auth mode - HARDCODED for white-label deployment
 // Login/signup is disabled, only JWT auth from parent app works
@@ -15,6 +19,83 @@ export const EXTERNAL_AUTH_MODE = true;
 const TOKEN_KEY = "external_auth_token";
 const USER_KEY = "external_user_info";
 const FEATURES_KEY = "external_features";
+
+// A bare axios instance with no interceptors. Token validation must send the
+// exact token supplied by the URL (or the current tab storage); the global
+// axios interceptor otherwise overwrites Authorization with a previously
+// stored JWT, which breaks switching users in the same tab.
+const authAxios = axios.create();
+
+/**
+ * Auth routes are served by the same `/api` gateway as the Parse API
+ * (`REACT_APP_SERVERURL` defaults to `/api/app`). Derive `/api/auth/...` from
+ * the configured server URL when possible, otherwise keep the same-origin
+ * `/api/` gateway default.
+ */
+function getAuthBaseUrl() {
+  try {
+    if (typeof window !== "undefined") {
+      // Mirror serverUrl_fn(): runtime REACT_APP_SERVERURL first, then the
+      // build-time value, then the same-origin `/api/app` default.
+      const runtimeEnv = window.RUNTIME_ENV || {};
+      const serverUrl =
+        runtimeEnv.REACT_APP_SERVERURL ||
+        process.env.REACT_APP_SERVERURL ||
+        `${window.location.origin}/api/app`;
+      const resolved = new URL(serverUrl, window.location.origin);
+      if (/\/api\/app\/?$/.test(resolved.pathname)) {
+        const authPath = resolved.pathname.replace(/\/app\/?$/, "/");
+        return resolved.origin === window.location.origin
+          ? authPath
+          : `${resolved.origin}${authPath}`;
+      }
+    }
+  } catch (error) {
+    console.warn("Could not derive auth base URL, using /api/", error);
+  }
+  return "/api/";
+}
+
+/**
+ * Decode a JWT's expiry (ms since epoch), or null when unavailable/invalid.
+ */
+export function getTokenExpiresAt(token) {
+  if (!token) return null;
+  try {
+    const payload = jwtDecode(token);
+    return typeof payload?.exp === "number" ? payload.exp * 1000 : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * @returns {"missing"|"invalid"|"expired"|"valid"}
+ */
+export function getTokenStatus(token) {
+  if (!token) return "missing";
+  try {
+    const payload = jwtDecode(token);
+    if (
+      payload &&
+      typeof payload.exp === "number" &&
+      payload.exp * 1000 <= Date.now()
+    ) {
+      return "expired";
+    }
+    return "valid";
+  } catch (error) {
+    return "invalid";
+  }
+}
+
+export function isTokenExpired(token) {
+  return getTokenStatus(token) === "expired";
+}
+
+export function isTokenValid(token) {
+  return getTokenStatus(token) === "valid";
+}
 
 /**
  * Get token from URL query params or hash
@@ -36,8 +117,7 @@ export function getTokenFromUrl() {
 }
 
 /**
- * Store token in memory (not localStorage for security)
- * Uses sessionStorage for tab-scoped persistence
+ * Store token in sessionStorage (tab-scoped)
  */
 export function storeToken(token) {
   sessionStorage.setItem(TOKEN_KEY, token);
@@ -51,12 +131,22 @@ export function getStoredToken() {
 }
 
 /**
- * Clear stored token
+ * Clear stored external-auth token and tab identity state.
  */
 export function clearToken() {
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(USER_KEY);
   sessionStorage.removeItem(FEATURES_KEY);
+  // Removes accesstoken, Extand_Class, TenantId, ... and Parse current user
+  // from this tab. Shared config (baseUrl, parseAppId, theme, ...) is kept.
+  clearTabScopedStorage();
+}
+
+/**
+ * Alias that makes the intent clear at call sites that switch users.
+ */
+export function clearTabAuth() {
+  clearToken();
 }
 
 /**
@@ -74,17 +164,17 @@ export function getAuthHeader() {
  * @returns {Promise<Object>} User info if valid
  */
 export async function validateToken(token) {
-  // Auth routes are mounted at /api/, NOT /api/app/ (which is Parse routes)
-  const authBaseUrl = "/api/";
-
+  // Auth routes are mounted at /api/, NOT /api/app/ (which is Parse routes).
+  // Use the interceptor-free authAxios so a previous tab token can never
+  // override the explicit Authorization header below.
   try {
-    const response = await axios.post(
-      `${authBaseUrl}auth/validate`,
+    const response = await authAxios.post(
+      `${getAuthBaseUrl()}auth/validate`,
       {},
       {
         headers: {
-          Authorization: `Bearer ${token}`,
-        },
+          Authorization: `Bearer ${token}`
+        }
       }
     );
 
@@ -99,12 +189,23 @@ export async function validateToken(token) {
       return response.data;
     }
 
-    throw new Error(response.data.error || "Token validation failed");
+    const invalidError = new Error(
+      response.data.error || "Token validation failed"
+    );
+    invalidError.code = response.data.code || "INVALID_TOKEN";
+    throw invalidError;
   } catch (error) {
     console.error("Token validation error:", error);
-    throw new Error(
-      error.response?.data?.error || error.message || "Token validation failed"
+    const responseData = error.response?.data;
+    const authError = new Error(
+      responseData?.error ||
+        responseData?.message ||
+        error.message ||
+        "Token validation failed"
     );
+    authError.code = responseData?.code || error.code || "INVALID_TOKEN";
+    authError.status = error.response?.status;
+    throw authError;
   }
 }
 
@@ -113,7 +214,12 @@ export async function validateToken(token) {
  */
 export function getCurrentUser() {
   const userJson = sessionStorage.getItem(USER_KEY);
-  return userJson ? JSON.parse(userJson) : null;
+  if (!userJson) return null;
+  try {
+    return JSON.parse(userJson);
+  } catch (error) {
+    return null;
+  }
 }
 
 /**
@@ -121,7 +227,12 @@ export function getCurrentUser() {
  */
 export function getFeatures() {
   const featuresJson = sessionStorage.getItem(FEATURES_KEY);
-  return featuresJson ? JSON.parse(featuresJson) : {};
+  if (!featuresJson) return {};
+  try {
+    return JSON.parse(featuresJson);
+  } catch (error) {
+    return {};
+  }
 }
 
 /**
@@ -139,20 +250,42 @@ export function isFeatureEnabled(featureName) {
  */
 export async function initializeExternalAuth() {
   // Get token from URL
-  let token = getTokenFromUrl();
+  const urlToken = getTokenFromUrl();
 
-  // If no URL token, check storage
-  if (!token) {
-    token = getStoredToken();
-  }
+  // If no URL token, check the current tab's storage
+  const token = urlToken || getStoredToken();
 
   if (!token) {
     return null;
   }
 
+  // A URL token always starts a new login in this tab. Drop the previous
+  // user's tab identity *before* validating/storing anything, so a failed
+  // switch can never leave the old user's session attached to the new JWT.
+  if (urlToken) {
+    clearTabAuth();
+  }
+
+  const tokenStatus = getTokenStatus(token);
+  if (tokenStatus !== "valid") {
+    clearTabAuth();
+    const tokenError = new Error(
+      tokenStatus === "expired"
+        ? "Session expired. Please return to the main platform and try again."
+        : "Invalid authentication token."
+    );
+    tokenError.code =
+      tokenStatus === "expired" ? "TOKEN_EXPIRED" : "INVALID_TOKEN";
+    throw tokenError;
+  }
+
   try {
-    // Validate token
+    // Validate token with a bare axios client (see authAxios above)
     const result = await validateToken(token);
+
+    if (!result?.valid || !result?.user?.id || !result?.sessionToken) {
+      throw new Error("Authentication response was incomplete");
+    }
 
     // Store token for future requests
     storeToken(token);
@@ -162,161 +295,114 @@ export async function initializeExternalAuth() {
 
     // Initialize Parse with the user's session
     // The backend creates a Parse session during validation
-    if (result.user?.id) {
-      // Store Parse session token for SDK compatibility
-      // This is critical for all Parse Cloud Function calls
-      if (result.sessionToken) {
-        localStorage.setItem("accesstoken", result.sessionToken);
-      }
+    // Store Parse session token for SDK compatibility
+    // This is critical for all Parse Cloud Function calls
+    localStorage.setItem("accesstoken", result.sessionToken);
 
-      // OPTIMIZATION: Try to get TenantId and Role directly from the validation response
-      // This avoids the extra network call to getUserDetails if the backend already provided it
-      if (result.user.TenantId) {
-        const tId = result.user.TenantId;
-        // Handle if TenantId is an object (Pointer) or just an ID string
-        const tenantId = typeof tId === 'object' ? (tId.objectId || tId.id) : tId;
-        const tenantName = typeof tId === 'object' ? (tId.TenantName || tId.Name || "") : "";
+    // OPTIMIZATION: Try to get TenantId and Role directly from the validation response
+    // This avoids the extra network call to getUserDetails if the backend already provided it
+    if (result.user.TenantId) {
+      const tId = result.user.TenantId;
+      // Handle if TenantId is an object (Pointer) or just an ID string
+      const tenantId = typeof tId === "object" ? tId.objectId || tId.id : tId;
+      const tenantName =
+        typeof tId === "object" ? tId.TenantName || tId.Name || "" : "";
+
+      if (tenantId) {
+        localStorage.setItem("TenantId", tenantId);
+        if (tenantName) localStorage.setItem("TenantName", tenantName);
+      }
+    }
+
+    if (result.user.UserRole) {
+      const role = result.user.UserRole.replace("contracts_", "");
+      localStorage.setItem("_user_role", role);
+    }
+
+    // Initialize Parse SDK with the session token immediately
+    // This is required before calling Cloud logic
+    try {
+      await Parse.User.become(result.sessionToken);
+    } catch (e) {
+      // This is fatal - we cannot proceed without SDK session
+      throw new Error(`SDK Login Failed: ${e.message}`);
+    }
+
+    // Fetch full extended user details to get TenantId and settings
+    // CRITICAL FIX: We are skipping the getUserDetails call entirely to prevent timeouts
+    // We will reconstruct the necessary object from the available data
+
+    const currentUser = result.user; // Data from validateToken
+
+    try {
+      // Create a mock extended user object required by the UI
+      const basicExtUser = {
+        objectId: currentUser.extUserId || currentUser.id, // Fallback if extUserId missing
+        UserId: {
+          objectId: currentUser.id,
+          __type: "Pointer",
+          className: "_User"
+        },
+        Email: currentUser.email,
+        Name: currentUser.name,
+        UserRole: currentUser.UserRole || "contracts_User",
+        TenantId: currentUser.TenantId || null,
+        // Add other default fields if needed by UI
+        IsDisabled: false
+      };
+
+      // Store Extand_Class (required by DashboardCard, HomeLayout)
+      localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
+
+      // Store User Role
+      const role = (currentUser.UserRole || "contracts_User").replace(
+        "contracts_",
+        ""
+      );
+      localStorage.setItem("_user_role", role);
+
+      // Store Tenant details if available
+      if (currentUser.TenantId) {
+        const tId = currentUser.TenantId;
+        const tenantId = typeof tId === "object" ? tId.objectId || tId.id : tId;
+        const tenantName =
+          typeof tId === "object" ? tId.TenantName || tId.Name || "" : "";
 
         if (tenantId) {
           localStorage.setItem("TenantId", tenantId);
           if (tenantName) localStorage.setItem("TenantName", tenantName);
         }
       }
+    } catch (err) {
+      console.error("Failed to setup local user details:", err);
+    }
 
-      if (result.user.UserRole) {
-        const role = result.user.UserRole.replace("contracts_", "");
-        localStorage.setItem("_user_role", role);
-      }
-
-      // Initialize Parse SDK with the session token immediately
-      // This is required before calling Cloud logic
-      try {
-        await Parse.User.become(result.sessionToken);
-      } catch (e) {
-        // This is fatal - we cannot proceed without SDK session
-        throw new Error(`SDK Login Failed: ${e.message}`);
-      }
-
-      // Fetch full extended user details to get TenantId and settings
-      // CRITICAL FIX: We are skipping the getUserDetails call entirely to prevent timeouts
-      // We will reconstruct the necessary object from the available data
-
-      const currentUser = result.user; // Data from validateToken
-
-      try {
-        // Create a mock extended user object required by the UI
-        const basicExtUser = {
-          objectId: currentUser.extUserId || currentUser.id, // Fallback if extUserId missing
-          UserId: {
-            objectId: currentUser.id,
-            __type: "Pointer",
-            className: "_User"
-          },
-          Email: currentUser.email,
-          Name: currentUser.name,
-          UserRole: currentUser.UserRole || "contracts_User",
-          TenantId: currentUser.TenantId || null,
-          // Add other default fields if needed by UI
-          IsDisabled: false
-        };
-
-        // Store Extand_Class (required by DashboardCard, HomeLayout)
-        localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
-
-        // Store User Role
-        const role = (currentUser.UserRole || "contracts_User").replace("contracts_", "");
-        localStorage.setItem("_user_role", role);
-
-        // Store Tenant details if available
-        if (currentUser.TenantId) {
-          const tId = currentUser.TenantId;
-          const tenantId = typeof tId === 'object' ? (tId.objectId || tId.id) : tId;
-          const tenantName = typeof tId === 'object' ? (tId.TenantName || tId.Name || "") : "";
-
-          if (tenantId) {
-            localStorage.setItem("TenantId", tenantId);
-            if (tenantName) localStorage.setItem("TenantName", tenantName);
-          }
-        }
-
-      } catch (err) {
-        console.error("Failed to setup local user details:", err);
-      }
-
-      /* 
-      // DISABLED: This cloud function is timing out (1min+)
-      const hasRoleInfo = localStorage.getItem("_user_role");
-      if (!hasRoleInfo) {
-        try {
-          const extUser = await Parse.Cloud.run("getUserDetails");
-          if (extUser) {
-            const extInfo = extUser.toJSON();
-
-            // Store Extand_Class (required by DashboardCard, HomeLayout)
-            localStorage.setItem("Extand_Class", JSON.stringify([extInfo]));
-
-            // Store Tenant details (required by HomeLayout session check)
-            if (extInfo.TenantId) {
-              const tenant = {
-                Id: extInfo.TenantId.objectId || "",
-                Name: extInfo.TenantId.TenantName || ""
-              };
-              localStorage.setItem("TenantId", tenant.Id);
-              localStorage.setItem("TenantName", tenant.Name);
-            }
-
-            // Store User Role
-            if (extInfo.UserRole) {
-              const _role = extInfo.UserRole.replace("contracts_", "");
-              localStorage.setItem("_user_role", _role);
-            }
-          }
-        } catch (err) {
-          console.error("Failed to fetch extended user details:", err);
-          // Continue anyway, but some features might be limited
-        }
-      } else {
-        // If we have basic info, minimal Extand_Class setup to prevent errors
-        // We create a minimal mock object if needed
-        const currentUser = Parse.User.current();
-        if (currentUser) {
-          const basicExtUser = {
-            objectId: result.user.extUserId,
-            UserId: { objectId: result.user.id },
-            Email: result.user.email,
-            Name: result.user.name,
-            UserRole: result.user.UserRole,
-            TenantId: result.user.TenantId
-          };
-          localStorage.setItem("Extand_Class", JSON.stringify([basicExtUser]));
-        }
-      } 
-      */
-
-      // Set up localStorage for Parse compatibility
-      localStorage.setItem("UserInformation", JSON.stringify({
+    // Set up localStorage for Parse compatibility
+    localStorage.setItem(
+      "UserInformation",
+      JSON.stringify({
         objectId: result.user.id,
         email: result.user.email,
         name: result.user.name,
-        externalUserId: result.user.externalUserId,
-      }));
-      localStorage.setItem("userEmail", result.user.email);
-      localStorage.setItem("username", result.user.name);
+        externalUserId: result.user.externalUserId
+      })
+    );
+    localStorage.setItem("userEmail", result.user.email);
+    localStorage.setItem("username", result.user.name);
 
-      // Default fallbacks if not set by getUserDetails
-      if (!localStorage.getItem("_user_role")) {
-        localStorage.setItem("_user_role", "User");
-      }
-
-      localStorage.setItem("PageLanding", "35KBoSgoAK");
-      localStorage.setItem("defaultmenuid", "1");
-      localStorage.setItem("pageType", "dashboard");
+    // Default fallbacks if not set by getUserDetails
+    if (!localStorage.getItem("_user_role")) {
+      localStorage.setItem("_user_role", "User");
     }
+
+    localStorage.setItem("PageLanding", DEFAULT_DASHBOARD_ID);
+    localStorage.setItem("defaultmenuid", "1");
+    localStorage.setItem("pageType", "dashboard");
 
     return result;
   } catch (error) {
     console.error("External auth initialization failed:", error);
-    clearToken();
+    clearTabAuth();
     throw error;
   }
 }
@@ -340,6 +426,69 @@ function cleanTokenFromUrl() {
   window.history.replaceState({}, document.title, url.toString());
 }
 
+function isAuthValidateRequest(config) {
+  if (!config) return false;
+  const url = `${config.baseURL || ""}${config.url || ""}`;
+  return /(?:^|\/)auth\/validate\/?(?:\?|$)/.test(url);
+}
+
+/**
+ * Clear all authentication state for this tab (and legacy identity keys that
+ * were stored in localStorage). Shared config keys are preserved.
+ * Also revokes the Parse session when one exists.
+ */
+export async function clearAuthState() {
+  try {
+    if (Parse?.User?.current()) {
+      await Parse.User.logOut();
+    }
+  } catch (error) {
+    console.warn("Parse logout failed while clearing auth state:", error);
+  }
+  clearTabAuth();
+}
+
+/**
+ * Logout: clear tab + local auth state and leave the app.
+ */
+export async function logout(redirectTo = `${AUTH_ERROR_PATH}?reason=logged_out`) {
+  await clearAuthState();
+  if (typeof window !== "undefined") {
+    window.location.assign(redirectTo);
+  }
+}
+
+/**
+ * Global 401 handler.
+ *
+ * - /auth/validate errors are handled by TokenAuth/ExternalAuthGuard.
+ * - A 401 never ejects the user while this tab's external JWT is still valid.
+ * - Only a missing, expired or invalid stored JWT clears auth and redirects.
+ */
+export function handleExternalAuthFailure(error) {
+  if (!EXTERNAL_AUTH_MODE) return false;
+  if (error?.response?.status !== 401) return false;
+  if (isAuthValidateRequest(error?.config)) return false;
+
+  const tokenStatus = getTokenStatus(getStoredToken());
+  if (tokenStatus === "valid") return false;
+
+  const reason =
+    tokenStatus === "expired"
+      ? "token_expired"
+      : tokenStatus === "invalid"
+        ? "invalid_token"
+        : "no_token";
+  clearTabAuth();
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname !== AUTH_ERROR_PATH
+  ) {
+    window.location.assign(`${AUTH_ERROR_PATH}?reason=${reason}`);
+  }
+  return true;
+}
+
 /**
  * Create axios instance with auth headers
  */
@@ -357,11 +506,7 @@ export function createAuthenticatedAxios() {
   instance.interceptors.response.use(
     (response) => response,
     (error) => {
-      if (error.response?.status === 401) {
-        // Token expired or invalid
-        clearToken();
-        window.location.href = "/auth-error?reason=token_expired";
-      }
+      handleExternalAuthFailure(error);
       return Promise.reject(error);
     }
   );
@@ -377,27 +522,9 @@ export function isAuthenticated() {
     // Fall back to standard Parse auth check
     return !!localStorage.getItem("accesstoken");
   }
-  return !!getStoredToken() && !!getCurrentUser();
-}
-
-/**
- * Logout (clear all auth state)
- */
-export function logout() {
-  clearToken();
-
-  // Clear localStorage items
-  const keysToKeep = ["baseUrl", "parseAppId", "theme", "language"];
-  const allKeys = Object.keys(localStorage);
-
-  allKeys.forEach((key) => {
-    if (!keysToKeep.includes(key)) {
-      localStorage.removeItem(key);
-    }
-  });
-
-  // Redirect to auth error page
-  window.location.href = "/auth-error?reason=logged_out";
+  const token = getStoredToken();
+  if (!token || !getCurrentUser()) return false;
+  return getTokenStatus(token) === "valid";
 }
 
 export default {
@@ -406,6 +533,8 @@ export default {
   storeToken,
   getStoredToken,
   clearToken,
+  clearTabAuth,
+  clearAuthState,
   getAuthHeader,
   validateToken,
   getCurrentUser,
@@ -415,4 +544,9 @@ export default {
   createAuthenticatedAxios,
   isAuthenticated,
   logout,
+  getTokenStatus,
+  getTokenExpiresAt,
+  isTokenExpired,
+  isTokenValid,
+  handleExternalAuthFailure
 };
