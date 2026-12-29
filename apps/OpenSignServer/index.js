@@ -23,6 +23,7 @@ import { validateSignedLocalUrl } from './cloud/parsefunction/getSignedUrl.js';
 import maintenance_mode_message from 'aws-sdk/lib/maintenance_mode_message.js';
 import { externalAuthMiddleware, injectExternalUserContext } from './middleware/externalAuthMiddleware.js';
 import { rateLimitMiddleware } from './middleware/rateLimitMiddleware.js';
+import { ensureCoreSchemas } from './services/schemaBootstrap.js';
 
 // Type-3 Integration mode flag
 const EXTERNAL_AUTH_MODE = process.env.EXTERNAL_AUTH_MODE === 'true';
@@ -180,7 +181,13 @@ app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 app.use(function (req, res, next) {
   req.headers['x-real-ip'] = getUserIP(req);
-  const publicUrl = 'https://' + req?.get('host');
+  // Links in emails, certificates and signed files need the real scheme. The
+  // deployment entrypoint sets PUBLIC_URL (https for a domain, http for an
+  // IP/localhost); if it is absent, trust the proxy's forwarded scheme.
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const protocol = forwardedProto || req.protocol || 'http';
+  const host = req.get('host');
+  const publicUrl = process.env.PUBLIC_URL || (host ? `${protocol}://${host}` : '');
   req.headers['public_url'] = publicUrl;
   next();
 });
@@ -257,105 +264,10 @@ if (!process.env.TESTING) {
   httpServer.headersTimeout = 100000; // in milliseconds
   httpServer.listen(port, '0.0.0.0', function () {
     console.log('opensign-server running on port ' + port + '.');
-    const isWindows = process.platform === 'win32';
-    // console.log('isWindows', isWindows);
-    // runDbMigrations();
-    // const migrate = isWindows
-    //   ? `set APPLICATION_ID=${serverAppId}&& set SERVER_URL=${cloudServerUrl}&& set MASTER_KEY=${process.env.MASTER_KEY}&& npx parse-dbtool migrate`
-    //   : `APPLICATION_ID=${serverAppId} SERVER_URL=${cloudServerUrl} MASTER_KEY=${process.env.MASTER_KEY} npx parse-dbtool migrate`;
-
-    // Auto-Fix Schemas directly from code (Bypassing broken migration tool)
-    (async () => {
-      try {
-        console.log('Running Auto-Schema Fix...');
-
-        // 1. partners_TenantCredits
-        const creditSchema = new Parse.Schema('partners_TenantCredits');
-        try {
-          await creditSchema.get();
-          console.log('Schema exists: partners_TenantCredits');
-          // Force update CLPs
-          creditSchema.setCLP({
-            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-            addField: {}, protectedFields: {}
-          });
-          await creditSchema.update({ useMasterKey: true });
-        } catch (e) {
-          console.log('Creating schema: partners_TenantCredits');
-          creditSchema.addPointer('PartnersTenant', 'partners_Tenant');
-          creditSchema.addNumber('usedStorage');
-          creditSchema.setCLP({
-            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-            addField: {}, protectedFields: {}
-          });
-          await creditSchema.save({ useMasterKey: true });
-        }
-
-        // 2. partners_DataFiles
-        const dfSchema = new Parse.Schema('partners_DataFiles');
-        try {
-          await dfSchema.get();
-          console.log('Schema exists: partners_DataFiles');
-          dfSchema.setCLP({
-            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-            addField: {}, protectedFields: {}
-          });
-          await dfSchema.update({ useMasterKey: true });
-        } catch (e) {
-          console.log('Creating schema: partners_DataFiles');
-          dfSchema.addString('FileUrl');
-          dfSchema.addNumber('FileSize');
-          dfSchema.addPointer('TenantPtr', 'partners_Tenant');
-          dfSchema.addPointer('UserId', '_User');
-          dfSchema.setCLP({
-            get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-            create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-            addField: {}, protectedFields: {}
-          });
-          await dfSchema.save({ useMasterKey: true });
-        }
-
-        // Fix CLPs for all
-        const classes = ['partners_TenantCredits', 'partners_DataFiles', 'contracts_Document', 'contracts_Users', 'contracts_Signature', 'contracts_Template'];
-        for (const cls of classes) {
-          const schema = new Parse.Schema(cls);
-          try {
-            await schema.get();
-            schema.setCLP({
-              get: { requiresAuthentication: true }, find: { requiresAuthentication: true }, count: { requiresAuthentication: true },
-              create: { requiresAuthentication: true }, update: { requiresAuthentication: true }, delete: { requiresAuthentication: true },
-              addField: {}, protectedFields: {}
-            });
-            await schema.update({ useMasterKey: true });
-            console.log(`Fixed CLPs: ${cls}`);
-          } catch (e) {
-            // console.log(`Error fixing CLPs for ${cls}:`, e.message); // Log error if schema doesn't exist or other issue
-          }
-        }
-        console.log('Auto-Schema Fix Complete!');
-
-      } catch (err) {
-        console.error('Schema Fix Error:', err);
-      }
-    })();
-
-
-    /*
-    exec(migrate, (error, stdout, stderr) => {
-      if (error) {
-        console.error(`Error: ${error.message}`);
-        return;
-      }
-
-      if (stderr) {
-        console.error(`Error: ${stderr}`);
-        return;
-      }
-      console.log(`Command output: ${stdout}`);
+    // Workers/requests may arrive before this finishes; schema setup is quick
+    // and retried on the next deploy if MongoDB is briefly unavailable.
+    void ensureCoreSchemas().catch((err) => {
+      console.error('Database schema setup failed:', err);
     });
-    */
   });
 }

@@ -1,15 +1,26 @@
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from '../../Utils.js';
 
 async function DocumentBeforesave(request) {
-  console.log('[BEFORESAVE] Creating new document');
-  console.log('[BEFORESAVE] request.user:', request.user ? request.user.id : 'UNDEFINED');
-  console.log('[BEFORESAVE] CreatedBy from object:', request.object.get('CreatedBy'));
-  
   if (!request.original) {
-    // FIX: Set CreatedBy based on authenticated user (from session token)
-    // This avoids permission denied errors when client tries to set it
-    if (request.user && !request.object.get('CreatedBy')) {
+    // Ownership is decided here, never by the client: a caller could otherwise
+    // name another person as creator and get the ACL that comes with it.
+    if (request.user && !request.master) {
       request.object.set('CreatedBy', request.user);
+
+      const extUserQuery = new Parse.Query('contracts_Users');
+      extUserQuery.equalTo('UserId', request.user);
+      const extUser = await extUserQuery.first({ useMasterKey: true });
+      if (!extUser) {
+        throw new Parse.Error(
+          Parse.Error.OPERATION_FORBIDDEN,
+          'This account has no workspace to create documents in.'
+        );
+      }
+      request.object.set('ExtUserPtr', {
+        __type: 'Pointer',
+        className: 'contracts_Users',
+        objectId: extUser.id,
+      });
     }
     
     const validations = [
@@ -35,6 +46,12 @@ async function DocumentBeforesave(request) {
     if (AutoReminder && reminderCount > 15) {
       throw new Parse.Error(Parse.Error.INVALID_QUERY, 'only 15 reminder allowed');
     }
+  } else if (request.user && !request.master) {
+    // A client may edit its document but not move it to another owner.
+    const oldCreatedBy = request.original.get('CreatedBy');
+    if (oldCreatedBy) request.object.set('CreatedBy', oldCreatedBy);
+    const oldExtUser = request.original.get('ExtUserPtr');
+    if (oldExtUser) request.object.set('ExtUserPtr', oldExtUser);
   }
   try {
     // below code is used to update document when user sent document or self signed

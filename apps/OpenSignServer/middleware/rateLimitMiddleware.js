@@ -36,13 +36,13 @@ const RATE_LIMIT_CONFIGS = {
 
 // Paths and their associated rate limit types
 const PATH_RATE_LIMITS = {
-  '/api/app/functions/signPdf': ['signatures_per_day', 'api_requests_per_min'],
-  '/api/app/functions/batchdocuments': ['documents_per_day', 'api_requests_per_min'],
-  '/api/app/functions/createduplicate': ['documents_per_day', 'api_requests_per_min'],
-  '/api/app/functions/recreatedoc': ['documents_per_day', 'api_requests_per_min'],
-  '/api/app/functions/fileupload': ['api_requests_per_min'],
-  '/api/app/functions/savefile': ['api_requests_per_min'],
-  '/api/app/classes/contracts_Document': ['documents_per_day', 'api_requests_per_min'],
+  '/app/functions/signPdf': ['signatures_per_day', 'api_requests_per_min'],
+  '/app/functions/batchdocuments': ['documents_per_day', 'api_requests_per_min'],
+  '/app/functions/createduplicate': ['documents_per_day', 'api_requests_per_min'],
+  '/app/functions/recreatedoc': ['documents_per_day', 'api_requests_per_min'],
+  '/app/functions/fileupload': ['api_requests_per_min'],
+  '/app/functions/savefile': ['api_requests_per_min'],
+  '/app/classes/contracts_Document': ['documents_per_day', 'api_requests_per_min'],
 };
 
 // Default rate limit for all API requests
@@ -95,6 +95,17 @@ function getRateLimitEntry(externalUserId, limitType) {
  */
 function checkRateLimit(externalUserId, limitType, maxLimit) {
   const entry = getRateLimitEntry(externalUserId, limitType);
+  // The parent app sends "unlimited" for some plans. Infinity - count is NaN,
+  // which made the remaining count and validate response useless.
+  if (!Number.isFinite(maxLimit)) {
+    return {
+      allowed: true,
+      remaining: 'unlimited',
+      resetTime: entry.resetTime,
+      limit: 'unlimited',
+      limitType,
+    };
+  }
   const remaining = Math.max(0, maxLimit - entry.count);
 
   if (entry.count >= maxLimit) {
@@ -122,30 +133,33 @@ function checkRateLimit(externalUserId, limitType, maxLimit) {
  * Get rate limits from token claims or use defaults
  */
 function getEffectiveLimits(tokenRateLimits) {
-  return {
-    ...DEFAULT_RATE_LIMITS,
-    ...tokenRateLimits,
-  };
+  const limits = { ...DEFAULT_RATE_LIMITS, ...tokenRateLimits };
+  for (const [key, value] of Object.entries(limits)) {
+    if (value === 'unlimited') limits[key] = Infinity;
+  }
+  return limits;
 }
 
 /**
  * Get applicable rate limit types for a path
  */
 function getPathRateLimits(path) {
+  // Behind the reverse proxy /api is stripped, so Parse routes arrive as /app/...
+  const normalizedPath = path.replace(/^\/api(?=\/)/, '');
   // Check for exact match first
-  if (PATH_RATE_LIMITS[path]) {
-    return PATH_RATE_LIMITS[path];
+  if (PATH_RATE_LIMITS[normalizedPath]) {
+    return PATH_RATE_LIMITS[normalizedPath];
   }
 
   // Check for partial match (for REST API paths)
   for (const [pattern, limits] of Object.entries(PATH_RATE_LIMITS)) {
-    if (path.startsWith(pattern)) {
+    if (normalizedPath.startsWith(pattern)) {
       return limits;
     }
   }
 
   // Default limits for API paths
-  if (path.startsWith('/api/app/')) {
+  if (normalizedPath.startsWith('/app/')) {
     return DEFAULT_PATH_LIMITS;
   }
 
@@ -173,8 +187,8 @@ export function rateLimitMiddleware(req, res, next) {
     const result = checkRateLimit(external_user_id, limitType, maxLimit);
 
     // Set rate limit headers
-    res.setHeader(`X-RateLimit-Limit-${limitType}`, result.limit);
-    res.setHeader(`X-RateLimit-Remaining-${limitType}`, result.remaining);
+    res.setHeader(`X-RateLimit-Limit-${limitType}`, String(result.limit));
+    res.setHeader(`X-RateLimit-Remaining-${limitType}`, String(result.remaining));
     res.setHeader(`X-RateLimit-Reset-${limitType}`, Math.ceil(result.resetTime / 1000));
 
     if (!result.allowed) {
@@ -201,7 +215,7 @@ export function incrementRateLimit(externalUserId, limitType, tokenRateLimits = 
   const effectiveLimits = getEffectiveLimits(tokenRateLimits);
   const maxLimit = effectiveLimits[limitType];
 
-  if (maxLimit === undefined || maxLimit === null) {
+  if (maxLimit === undefined || maxLimit === null || !Number.isFinite(maxLimit)) {
     return { allowed: true };
   }
 
@@ -219,6 +233,15 @@ export function getRateLimitStatus(externalUserId, tokenRateLimits = {}) {
     if (!RATE_LIMIT_CONFIGS[limitType]) continue;
 
     const entry = rateLimitStore.get(externalUserId)?.[limitType];
+    if (!Number.isFinite(maxLimit)) {
+      status[limitType] = {
+        limit: 'unlimited',
+        used: entry?.count ?? 0,
+        remaining: 'unlimited',
+        resetTime: entry?.resetTime ?? null,
+      };
+      continue;
+    }
     if (entry && entry.resetTime > Date.now()) {
       status[limitType] = {
         limit: maxLimit,

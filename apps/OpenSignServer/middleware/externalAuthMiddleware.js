@@ -14,22 +14,43 @@ const PUBLIC_PATHS = [
   '/health',
   '/api/health',
   '/auth/validate',
-  // Document verification page (public)
+  '/api/auth/validate',
+  // Calls a visitor's browser/Parse SDK makes before it has a session:
+  // branding on the login/guest pages and the guest signing start.
+  '/app/functions/getlogobydomain',
   '/api/app/functions/getlogobydomain',
+  '/app/functions/getDocument',
+  '/api/app/functions/getDocument',
+  '/app/functions/linkcontacttodoc',
+  '/api/app/functions/linkcontacttodoc',
+  '/app/functions/SendOTPMailV1',
+  '/api/app/functions/SendOTPMailV1',
+  '/app/functions/AuthLoginAsMail',
+  '/api/app/functions/AuthLoginAsMail',
+  '/app/functions/triggerevent',
+  '/api/app/functions/triggerevent',
+  // Guest signing without OTP: the signer has no Parse session yet, so the
+  // same calls the old proxy setup let through must stay reachable.
+  '/app/functions/gettenant',
+  '/api/app/functions/gettenant',
+  '/app/functions/updatecontacttour',
+  '/api/app/functions/updatecontacttour',
+  '/app/functions/signPdf',
+  '/api/app/functions/signPdf',
+  '/app/functions/getsignedurl',
+  '/api/app/functions/getsignedurl',
 ];
 
 // Paths that allow guest signer access (partial auth)
 const GUEST_SIGNER_PATHS = [
+  '/app/functions/signPdf',
   '/api/app/functions/signPdf',
+  '/app/functions/getsignedurl',
   '/api/app/functions/getsignedurl',
+  '/app/functions/getDocument',
   '/api/app/functions/getDocument',
+  '/app/functions/triggerevent',
   '/api/app/functions/triggerevent',
-];
-
-// Parse API paths that handle their own session validation
-const PARSE_API_PATHS = [
-  '/app',
-  '/api/app',
 ];
 
 /**
@@ -76,44 +97,10 @@ export async function externalAuthMiddleware(req, res, next) {
   // Check for Master Key (for internal tools, migrations, and server-side SDK calls)
   const masterKey = req.headers['x-parse-master-key'];
 
-  // Allow localhost and Docker internal network (for migrations and internal calls)
-  const clientIp = req.ip || '';
-  const realIp = req.headers['x-real-ip'] || '';
-  const isLocalhost = clientIp === '127.0.0.1' ||
-    clientIp === '::1' ||
-    realIp === '127.0.0.1' ||
-    clientIp.startsWith('172.') ||  // Docker bridge network
-    clientIp.startsWith('::ffff:172.') ||  // IPv6-mapped Docker IP
-    realIp.startsWith('172.');
-
   if (!authHeader && !guestToken) {
-    // Whitelist localhost for internal maintenance
-    if (isLocalhost) {
-      return next();
-    }
-
     // If using Master Key, let it pass to Parse Server (it verifies the key)
     if (masterKey) {
       return next();
-    }
-
-    // Check if this is a standard Parse API call with valid session or from trusted origin
-    if (matchesPath(path, PARSE_API_PATHS)) {
-      // Check for trusted origin/referer - internal requests may not have 'origin' but have 'referer'
-      const origin = req.headers['origin'] || '';
-      const referer = req.headers['referer'] || '';
-      const hasParseAppId = req.headers['x-parse-application-id'] === 'opensign';
-      const isTrustedSource = origin.includes('esign.opsenq.com') || referer.includes('esign.opsenq.com');
-
-      // CRITICAL FIX: Do NOT bypass if we have an external auth header (JWT)
-      // We want to validate the JWT and swap it for a session token even if it looks like a Parse request
-      const hasExternalAuth = !!(authHeader || guestToken);
-
-      // If from internal/trusted domain or has valid Parse App ID, let Parse handle it
-      // BUT ONLY IF we don't have an external token we need to process
-      if ((sessionToken || isTrustedSource || hasParseAppId || isLocalhost) && !hasExternalAuth) {
-        return next();
-      }
     }
 
     // Check if this is a guest signer path with valid guest context
@@ -123,7 +110,7 @@ export async function externalAuthMiddleware(req, res, next) {
       return next();
     }
 
-    console.error(`Blocking Request to ${req.method} ${req.originalUrl}. Headers:`, JSON.stringify(req.headers, null, 2));
+    console.error(`Blocking Request to ${req.method} ${req.originalUrl}.`);
 
     return res.status(401).json({
       error: 'Unauthorized',
@@ -148,7 +135,10 @@ export async function externalAuthMiddleware(req, res, next) {
 
     // Get or create a session token for this user
     // This is required for Parse APIs that need session authentication
-    const sessionToken = await getOrCreateSessionToken(parseUser);
+    const sessionToken = await getOrCreateSessionToken(
+      parseUser,
+      claims.exp ? new Date(claims.exp * 1000) : undefined
+    );
 
     if (sessionToken) {
       // Set headers for Parse Server to recognize the user
@@ -157,21 +147,24 @@ export async function externalAuthMiddleware(req, res, next) {
 
     next();
   } catch (error) {
-    console.error('External auth middleware error:', error.message);
+    const message = typeof error?.message === 'string'
+      ? error.message
+      : String(error?.message ?? error ?? 'Authentication failed');
+    console.error('External auth middleware error:', message);
 
     // Determine appropriate error code
     let code = 'AUTH_ERROR';
     let status = 401;
 
-    if (error.message.includes('expired')) {
+    if (message.includes('expired')) {
       code = 'TOKEN_EXPIRED';
-    } else if (error.message.includes('Invalid token')) {
+    } else if (message.includes('Invalid token')) {
       code = 'INVALID_TOKEN';
     }
 
     return res.status(status).json({
       error: 'Unauthorized',
-      message: error.message,
+      message,
       code,
     });
   }
