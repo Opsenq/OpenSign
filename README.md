@@ -95,6 +95,11 @@ Notes and limits:
   recommended because MongoDB, LibreOffice and a redeploy that runs two app
   copies share the server. The image is large (LibreOffice + MongoDB + both
   Node apps), so allow sufficient disk.
+- A redeploy starts the new container before the old one stops, and MongoDB
+  allows one of them at a time. The new one serves the client and waits for the
+  database, so the API is unavailable for a short while. Blink's check passes
+  during that wait, so it does not prove that a new version's API starts: open
+  eSign after a redeploy.
 - Data written outside `/data` is lost on redeploy; MongoDB, uploads
   (`/data/files`), exports and server working files are all under `/data`.
 - The app's own Caddy terminates TLS on Blink. The internal Caddy is HTTP-only

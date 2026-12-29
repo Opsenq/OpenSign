@@ -144,42 +144,98 @@ fi
 ln -sfn "$DATA_DIR/files" "$SERVER_CWD/files"
 
 # ---------------------------------------------------------------------------
-# MongoDB: bundle and use /data/db by default. A MONGODB_URI that points
-# somewhere else is respected and the local mongod is not started.
+# The edge and the signal handler. The edge usually starts after the API, but
+# during a redeploy it has to start first (see the MongoDB part below).
 # ---------------------------------------------------------------------------
 MONGO_PID=
+SERVER_PID=
+CADDY_PID=
+export PORT="${PORT:-3000}"
+
+start_caddy() {
+	if [ -n "$CADDY_PID" ]; then return; fi
+	mkdir -p /tmp/caddy/data /tmp/caddy/config
+	XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config \
+		caddy run --config /etc/caddy/Caddyfile --adapter caddyfile &
+	CADDY_PID=$!
+}
+
+shutdown() {
+	trap - TERM INT
+	echo "Stopping eSign..." >&2
+	kill -TERM ${CADDY_PID:-} ${SERVER_PID:-} ${MONGO_PID:-} 2>/dev/null || true
+	wait 2>/dev/null || true
+	exit "${1:-0}"
+}
+trap 'shutdown 0' TERM INT
+
+# ---------------------------------------------------------------------------
+# MongoDB: bundle and use /data/db by default. A MONGODB_URI that points
+# somewhere else is respected and the local mongod is not started.
+#
+# A redeploy starts the new container while the old one still has /data/db open,
+# and stops the old one only after the new one answers over HTTP. So when the
+# database is in use, serve the client straight away and take the database over
+# as soon as the old container lets go of it. Never delete mongod.lock: it is
+# how the two copies stay off each other, and mongod recovers by itself from a
+# lock left by a crash.
+# ---------------------------------------------------------------------------
 case "$MONGODB_URI" in
 	mongodb://127.0.0.1:*|mongodb://localhost:*|mongodb://mongo:*) ;;
 	*) MONGODB_URI_EXTERNAL=yes ;;
 esac
+
+start_mongod() {
+	# The log is shared with an older copy, so only this attempt's part is read
+	mongo_log_start=$(stat -c %s "$DATA_DIR/mongod.log" 2>/dev/null || echo 0)
+	mongod --dbpath "$DATA_DIR/db" --bind_ip 127.0.0.1 --port 27017 \
+		--wiredTigerCacheSizeGB "${MONGO_CACHE_GB:-0.5}" \
+		--logpath "$DATA_DIR/mongod.log" --logappend &
+	MONGO_PID=$!
+}
+
+database_in_use() {
+	tail -c "+$((mongo_log_start + 1))" "$DATA_DIR/mongod.log" | grep -q 'DBPathInUse'
+}
+
+mongo_listens() {
+	node -e 'const s=require("node:net").connect(27017,"127.0.0.1");s.setTimeout(1000);s.on("connect",()=>{s.destroy();process.exit(0)});s.on("timeout",()=>{s.destroy();process.exit(1)});s.on("error",()=>process.exit(1));' >/dev/null 2>&1
+}
+
 if [ -z "${MONGODB_URI_EXTERNAL:-}" ]; then
 	if ! command -v mongod >/dev/null 2>&1; then
 		echo "mongod is not installed in this image, but MONGODB_URI points at localhost." >&2
 		exit 1
 	fi
-	rm -f "$DATA_DIR/db/mongod.lock"
-	mongod --dbpath "$DATA_DIR/db" --bind_ip 127.0.0.1 --port 27017 \
-		--wiredTigerCacheSizeGB "${MONGO_CACHE_GB:-0.5}" \
-		--logpath "$DATA_DIR/mongod.log" --logappend &
-	MONGO_PID=$!
-	mongo_ready=no
-	for ((i = 1; i <= 60; i++)); do
-		if node -e 'const s=require("node:net").connect(27017,"127.0.0.1");s.setTimeout(1000);s.on("connect",()=>{s.destroy();process.exit(0)});s.on("timeout",()=>{s.destroy();process.exit(1)});s.on("error",()=>process.exit(1));' >/dev/null 2>&1; then
-			mongo_ready=yes
-			break
-		fi
+	start_mongod
+	waited=0
+	waiting_for_old=
+	until mongo_listens; do
 		if ! kill -0 "$MONGO_PID" 2>/dev/null; then
-			echo "MongoDB exited during start-up:" >&2
+			wait "$MONGO_PID" 2>/dev/null || true
+			if ! database_in_use; then
+				echo "MongoDB exited during start-up:" >&2
+				tail -n 30 "$DATA_DIR/mongod.log" >&2 || true
+				exit 1
+			fi
+			if [ -z "$waiting_for_old" ]; then
+				waiting_for_old=yes
+				echo "The database is in use by another copy of eSign. Serving the client and waiting for it to stop."
+				start_caddy
+			fi
+			sleep 1
+			start_mongod
+			waited=0
+			continue
+		fi
+		if [ "$waited" -ge 60 ]; then
+			echo "MongoDB did not accept connections on 127.0.0.1:27017 within 60 seconds." >&2
 			tail -n 30 "$DATA_DIR/mongod.log" >&2 || true
 			exit 1
 		fi
+		waited=$((waited + 1))
 		sleep 1
 	done
-	if [ "$mongo_ready" != "yes" ]; then
-		echo "MongoDB did not accept connections on 127.0.0.1:27017 within 60 seconds." >&2
-		tail -n 30 "$DATA_DIR/mongod.log" >&2 || true
-		exit 1
-	fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -190,11 +246,7 @@ cd "$SERVER_CWD"
 PORT=8080 node "$APP_SERVER_DIR/index.js" &
 SERVER_PID=$!
 
-export PORT="${PORT:-3000}"
-mkdir -p /tmp/caddy/data /tmp/caddy/config
-XDG_DATA_HOME=/tmp/caddy/data XDG_CONFIG_HOME=/tmp/caddy/config \
-	caddy run --config /etc/caddy/Caddyfile --adapter caddyfile &
-CADDY_PID=$!
+start_caddy
 
 pids=("$SERVER_PID" "$CADDY_PID")
 if [ -n "$MONGO_PID" ]; then pids+=("$MONGO_PID"); fi
@@ -205,14 +257,6 @@ else
 	echo "eSign is starting: public=${PUBLIC_URL}, edge port=${PORT}, API=127.0.0.1:8080, MongoDB=/data/db"
 fi
 
-shutdown() {
-	trap - TERM INT
-	echo "Stopping eSign..." >&2
-	kill -TERM "$CADDY_PID" "$SERVER_PID" ${MONGO_PID:-} 2>/dev/null || true
-	wait 2>/dev/null || true
-	exit "${1:-0}"
-}
-trap 'shutdown 0' TERM INT
 
 # If the app, edge or bundled database exits, stop the container so Docker's
 # restart policy (Blink uses --restart unless-stopped) brings everything back.
