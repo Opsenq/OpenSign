@@ -1,0 +1,7 @@
+# Shell scripts and container files must keep LF line endings so they run in Linux images.
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.npmrc text eol=lf
+.env.blink.example text eol=lf
+docker/** text eol=lf

@@ -1,0 +1,35 @@
+# Internal edge for the single eSign container. Blink's own Caddy terminates
+# TLS and forwards every request here; this one brings the client and the
+# Parse/Express server together under one port.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:{$PORT:3000} {
+	# Blink and the container health check ask the API for its health.
+	handle /health {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# The client calls /api/app/... and /api/<custom route>. Strip /api, the
+	# same way the old Caddyfile did, so Parse is mounted at /app and Express
+	# custom routes stay at /auth/..., /decryptpdf, and so on.
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Everything else is the built React app. Unknown paths get index.html so
+	# client-side routes keep working.
+	handle {
+		root * /app/client/build
+		try_files {path} /index.html
+		file_server
+		header /env.js Cache-Control "no-store"
+		header /index.html Cache-Control "no-cache"
+	}
+}
