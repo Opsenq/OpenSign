@@ -7,6 +7,7 @@ import dashboardJson from "../json/dashboardJson";
 import Loader from "../primitives/Loader";
 import { useTranslation } from "react-i18next";
 import { isAuthenticated } from "../services/externalAuth";
+import { DEFAULT_DASHBOARD_ID } from "../constant/const";
 
 const Dashboard = () => {
   const { t } = useTranslation();
@@ -32,7 +33,15 @@ const Dashboard = () => {
 
   const getDashboard = async (id) => {
     try {
-      const dashboard = dashboardJson.find((x) => x.id === id);
+      // Unknown/legacy dashboard ids (e.g. "/dashboard/1") must not leave the
+      // dashboard empty: fall back to the stored landing page or the default.
+      const pageLanding = localStorage.getItem("PageLanding");
+      const dashboard =
+        dashboardJson.find((x) => x.id === id) ||
+        dashboardJson.find((x) => x.id === pageLanding) ||
+        dashboardJson.find((x) => x.id === DEFAULT_DASHBOARD_ID) ||
+        dashboardJson[0];
+      if (!dashboard) throw new Error("No dashboard configuration found");
       setdashboard(dashboard);
       const dashboardTour = dashboard.columns
         .filter((col) => {

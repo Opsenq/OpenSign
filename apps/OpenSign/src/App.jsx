@@ -23,6 +23,7 @@ import DragProvider from "./components/DragProivder";
 import Title from "./components/Title";
 import { EXTERNAL_AUTH_MODE } from "./services/externalAuth";
 import ExternalAuthGuard from "./primitives/ExternalAuthGuard";
+import { AUTH_ERROR_PATH, DEFAULT_DASHBOARD_PATH } from "./constant/const";
 const DebugPdf = lazyWithRetry(() => import("./pages/DebugPdf"));
 const ForgetPassword = lazyWithRetry(() => import("./pages/ForgetPassword"));
 const GuestLogin = lazyWithRetry(() => import("./pages/GuestLogin"));
@@ -87,7 +88,11 @@ function App() {
             {EXTERNAL_AUTH_MODE && (
               <Route
                 path="/"
-                element={<ExternalAuthGuard><Navigate to="/dashboard/1" replace /></ExternalAuthGuard>}
+                element={
+                  <ExternalAuthGuard>
+                    <Navigate to={DEFAULT_DASHBOARD_PATH} replace />
+                  </ExternalAuthGuard>
+                }
               />
             )}
 
@@ -113,14 +118,40 @@ function App() {
             {EXTERNAL_AUTH_MODE && (
               <Route
                 path="/forgetpassword"
-                element={<Navigate to="/auth-error?reason=feature_disabled" replace />}
+                element={
+                  <Navigate
+                    to={`${AUTH_ERROR_PATH}?reason=feature_disabled`}
+                    replace
+                  />
+                }
               />
             )}
             <Route element={EXTERNAL_AUTH_MODE ? <ExternalAuthGuard><HomeLayout /></ExternalAuthGuard> : <HomeLayout />}>
-                  <Route path="/users" element={<UserList />} />
+                  <Route
+                    path="/users"
+                    element={
+                      EXTERNAL_AUTH_MODE ? (
+                        <Navigate
+                          to={`${AUTH_ERROR_PATH}?reason=feature_disabled`}
+                          replace
+                        />
+                      ) : (
+                        <UserList />
+                      )
+                    }
+                  />
                   <Route
                     path="/changepassword"
-                    element={<Lazy Page={ChangePassword} />}
+                    element={
+                      EXTERNAL_AUTH_MODE ? (
+                        <Navigate
+                          to={`${AUTH_ERROR_PATH}?reason=feature_disabled`}
+                          replace
+                        />
+                      ) : (
+                        <Lazy Page={ChangePassword} />
+                      )
+                    }
                   />
               <Route path="/form/:id" element={<Form />} />
               <Route path="/report/:id" element={<Report />} />

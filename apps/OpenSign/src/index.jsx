@@ -1,3 +1,5 @@
+// Must run before Parse (or any component) reads identity state from storage.
+import "./utils/tabScopedStorage";
 import ReactDOM from "react-dom/client";
 import "./index.css";
 import "./styles/dark-theme-improvements.css";
@@ -10,7 +12,11 @@ import "./polyfills";
 import { serverUrl_fn } from "./constant/appinfo";
 import "./i18n";
 import axios from "axios";
-import { EXTERNAL_AUTH_MODE, getStoredToken } from "./services/externalAuth";
+import {
+  EXTERNAL_AUTH_MODE,
+  getStoredToken,
+  handleExternalAuthFailure
+} from "./services/externalAuth";
 
 const appId =
   import.meta.env.VITE_APPID || process.env.REACT_APP_APPID || "opensign";
@@ -31,8 +37,9 @@ if (EXTERNAL_AUTH_MODE) {
         config.headers.Authorization = `Bearer ${token}`;
       }
       
-      // CRITICAL FIX: Also add Parse session token for Parse API routes
-      // This allows requests to work even after JWT expires
+      // Also send the Parse session token for Parse REST routes that
+      // authenticate through this header. It is tab-scoped (see
+      // utils/tabScopedStorage.js), so it can never belong to another tab/user.
       const parseSessionToken = localStorage.getItem("accesstoken");
       if (parseSessionToken) {
         config.headers["X-Parse-Session-Token"] = parseSessionToken;
@@ -45,15 +52,14 @@ if (EXTERNAL_AUTH_MODE) {
     }
   );
 
-  // Handle 401 errors globally (token expired/invalid)
+  // Handle 401 errors globally. Only eject the user when this tab's external
+  // JWT is missing/expired/invalid; a still-valid JWT must not be dropped
+  // because of a Parse-session or permission 401, and /auth/validate handles
+  // its own errors (TokenAuth / ExternalAuthGuard).
   axios.interceptors.response.use(
     (response) => response,
     (error) => {
-      if (error.response?.status === 401) {
-        console.error("Authentication failed - token may be expired");
-        // Redirect to auth error page
-        window.location.href = "/auth-error?reason=token_expired";
-      }
+      handleExternalAuthFailure(error);
       return Promise.reject(error);
     }
   );

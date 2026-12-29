@@ -24,6 +24,25 @@ export const cellsWidget = "cells";
 export function getEnv() {
   return window?.RUNTIME_ENV || {};
 }
+// Runtime env (window.RUNTIME_ENV from build/env.js) wins so that a single
+// build can be deployed with Blink's runtime environment. The import.meta.env
+// and REACT_APP_* values are only build-time fallbacks.
+export function getParentAppUrl(fallback = "/") {
+  return (
+    getEnv()?.VITE_PARENT_APP_URL ||
+    import.meta.env.VITE_PARENT_APP_URL ||
+    process.env.REACT_APP_PARENT_APP_URL ||
+    fallback
+  );
+}
+export function getSupportUrl(fallback = "#") {
+  return (
+    getEnv()?.VITE_SUPPORT_URL ||
+    import.meta.env.VITE_SUPPORT_URL ||
+    process.env.REACT_APP_SUPPORT_URL ||
+    fallback
+  );
+}
 const appName = "eSign";
 
 export const defaultMailBody = `<p>Hi {{receiver_name}},</p><br><p>We hope this email finds you well. {{sender_name}}&nbsp;has requested you to review and sign&nbsp;{{document_title}}.</p><p>Your signature is crucial to proceed with the next steps as it signifies your agreement and authorization.</p><br><p><a href='{{signing_url}}' rel='noopener noreferrer' target='_blank'>Sign here</a></p><br><br><p>If you have any questions or need further clarification regarding the document or the signing process,  please contact the sender.</p><br><p>Thanks</p><p> Team ${appName}</p><br>`;

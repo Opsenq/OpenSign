@@ -2,14 +2,9 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { useDispatch } from "react-redux";
 import { sessionStatus } from "../redux/reducers/userReducer";
-import Parse from "parse";
 import ModalUi from "./ModalUi";
-
-// Check if external auth mode is enabled
-const EXTERNAL_AUTH_MODE =
-  import.meta.env.VITE_EXTERNAL_AUTH_MODE === "true" || false;
-const PARENT_APP_URL =
-  import.meta.env.VITE_PARENT_APP_URL || "https://utility.opsenq.com";
+import { EXTERNAL_AUTH_MODE, clearAuthState } from "../services/externalAuth";
+import { getParentAppUrl } from "../constant/Utils";
 
 const SessionExpiredModal = () => {
   const { t } = useTranslation();
@@ -18,22 +13,18 @@ const SessionExpiredModal = () => {
   const dispatch = useDispatch();
 
   const handleLoginBtn = async () => {
-    try {
-      await Parse?.User?.logOut();
-    } catch (err) {
-      console.log(`err: ${err}`);
-    } finally {
-      localStorage.removeItem("accesstoken");
-      dispatch(sessionStatus(true));
+    // Clear both the tab's external token and any Parse/local auth state; do
+    // not leave a sessionStorage token behind (which used to re-enter the
+    // modal loop).
+    await clearAuthState();
+    dispatch(sessionStatus(true));
 
-      if (EXTERNAL_AUTH_MODE) {
-        // In external auth mode, redirect back to parent app
-        // Clear session storage tokens
-        sessionStorage.removeItem("external_auth_token");
-        window.location.href = PARENT_APP_URL;
-      } else {
-        navigate("/", { replace: true, state: { from: location } });
-      }
+    if (EXTERNAL_AUTH_MODE) {
+      // Runtime env (window.RUNTIME_ENV) first so Blink's deploy-time config
+      // works without rebuilding the bundle.
+      window.location.href = getParentAppUrl("https://utility.opsenq.com");
+    } else {
+      navigate("/", { replace: true, state: { from: location } });
     }
   };
 
@@ -50,4 +41,3 @@ const SessionExpiredModal = () => {
 };
 
 export default SessionExpiredModal;
-

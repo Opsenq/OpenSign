@@ -5,7 +5,7 @@
  * No login form - validates token and redirects to app.
  */
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import {
   initializeExternalAuth,
   getTokenFromUrl,
@@ -13,10 +13,11 @@ import {
 } from "../services/externalAuth";
 import Loader from "../primitives/Loader";
 import { appInfo } from "../constant/appinfo";
+import { DEFAULT_DASHBOARD_PATH } from "../constant/const";
+import { getParentAppUrl } from "../constant/Utils";
 
 function TokenAuth() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [error, setError] = useState(null);
   const [status, setStatus] = useState("initializing");
 
@@ -47,12 +48,11 @@ function TokenAuth() {
 
       setStatus("success");
 
-      // Get redirect destination
-      const redirectTo = searchParams.get("redirect") || "/dashboard/1";
-
       // Short delay to show success state
+      // Always land inside eSign on a valid dashboard. Utility's `redirect`
+      // points back to its own origin and must not be followed after login.
       setTimeout(() => {
-        navigate(redirectTo, { replace: true });
+        navigate(DEFAULT_DASHBOARD_PATH, { replace: true });
       }, 500);
     } catch (err) {
       console.error("Token auth error:", err);
@@ -63,8 +63,7 @@ function TokenAuth() {
 
   const handleRetry = () => {
     // Redirect back to parent app for re-auth
-    const parentAppUrl = import.meta.env.VITE_PARENT_APP_URL || "/";
-    window.location.href = parentAppUrl;
+    window.location.href = getParentAppUrl();
   };
 
   // If not in external auth mode, redirect to login

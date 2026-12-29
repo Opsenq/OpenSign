@@ -7,6 +7,7 @@
 import { useSearchParams } from "react-router";
 import { appInfo } from "../constant/appinfo";
 import { useTranslation } from "react-i18next";
+import { getParentAppUrl, getSupportUrl } from "../constant/Utils";
 
 const ERROR_MESSAGES = {
   no_token: {
@@ -61,12 +62,7 @@ function AuthError() {
 
   const handleReturn = () => {
     // Redirect to parent app
-    const parentAppUrl =
-      window?.RUNTIME_ENV?.VITE_PARENT_APP_URL ||
-      import.meta.env.VITE_PARENT_APP_URL ||
-      process.env.REACT_APP_PARENT_APP_URL ||
-      "/";
-    window.location.href = parentAppUrl;
+    window.location.href = getParentAppUrl();
   };
 
   return (
@@ -126,7 +122,7 @@ function AuthError() {
         <p className="text-sm text-base-content/50">
           Need help?{" "}
           <a
-            href={window?.RUNTIME_ENV?.VITE_SUPPORT_URL || import.meta.env.VITE_SUPPORT_URL || "#"}
+            href={getSupportUrl()}
             className="op-link op-link-primary"
             target="_blank"
             rel="noopener noreferrer"

@@ -117,8 +117,16 @@ const UserList = () => {
             : false;
         setIsAdmin(admin);
       }
+      // External-auth users have no organisation; never dereference
+      // extUser.OrganizationId for them (route is disabled in external mode
+      // too, this keeps the page safe if it is reached another way).
+      const organizationId = extUser?.OrganizationId?.objectId;
+      if (!organizationId) {
+        setUserList([]);
+        return;
+      }
       const res = await Parse.Cloud.run("getuserlistbyorg", {
-        organizationId: extUser.OrganizationId.objectId
+        organizationId
       });
       const _userRes = JSON.parse(JSON.stringify(res));
       setUserList(_userRes);
