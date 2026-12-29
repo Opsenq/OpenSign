@@ -181,7 +181,13 @@ app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 app.use(function (req, res, next) {
   req.headers['x-real-ip'] = getUserIP(req);
-  const publicUrl = 'https://' + req?.get('host');
+  // Links in emails, certificates and signed files need the real scheme. The
+  // deployment entrypoint sets PUBLIC_URL (https for a domain, http for an
+  // IP/localhost); if it is absent, trust the proxy's forwarded scheme.
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const protocol = forwardedProto || req.protocol || 'http';
+  const host = req.get('host');
+  const publicUrl = process.env.PUBLIC_URL || (host ? `${protocol}://${host}` : '');
   req.headers['public_url'] = publicUrl;
   next();
 });
