@@ -1,59 +1,21 @@
+# Local development / self-hosted compose. Production on Blink does not use
+# this file: Blink builds the root Dockerfile and runs one container with
+# PORT and BLINK_PUBLIC_ADDRESS set for it.
 services:
-  server:
-    image: esign-server
-    container_name: esign-server
-    volumes:
-      - esign-files:/usr/src/app/files
-    ports:
-      - "8080:8080"
-    depends_on:
-      - mongo
-    env_file: .env.prod
-    environment:
-      - NODE_ENV=production
-      - SERVER_URL=${HOST_URL:-https://localhost:3001}/api/app
-      - PUBLIC_URL=${HOST_URL:-https://localhost:3001}
-    networks:
-      - esign-network
-  mongo:
-    image: mongo:latest
-    container_name: esign-mongo
-    volumes:
-      - esign-data:/data/db
-    # ports:
-    #   - "27018:27017" # Disabled for production security
-    networks:
-      - esign-network
-  client:
-    image: esign-client
-    container_name: esign-client
-    depends_on:
-      - server
-    env_file: .env.prod  
+  esign:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: esign-opensign:local
+    container_name: esign
     ports:
       - "3000:3000"
-    networks:
-      - esign-network
-  caddy:
-    image: caddy:latest
-    container_name: esign-caddy
-    ports:
-      - "3001:3001"
-      - "80:80"
+    env_file:
+      - .env.blink
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - esign-caddy-data:/data
-      - esign-caddy-config:/config
-    networks:
-      - esign-network
-    environment:
-      - HOST_URL=${HOST_URL:-localhost:3001}
-networks:
-  esign-network:
-    driver: bridge
+      # MongoDB, uploads, exports and the server's working files live here.
+      - esign-data:/data
+    restart: unless-stopped
 
 volumes:
   esign-data:
-  esign-files:
-  esign-caddy-data:
-  esign-caddy-config:

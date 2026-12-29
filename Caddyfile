@@ -1,7 +1,0 @@
-# HTTP-only mode for Cloudflare Flexible SSL
-:80 {
-    reverse_proxy client:3000
-    handle_path /api/* {
-        reverse_proxy server:8080
-    }
-}

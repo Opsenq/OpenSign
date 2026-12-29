@@ -1,10 +1,14 @@
+.PHONY: build run logs stop
+
+# Copy .env.blink.example to .env.blink and fill it in first.
 build:
-	@echo "Building with HOST_URL=${HOST_URL}"
-	cp .env.local_dev .env
-	cd apps/OpenSign && cp ../../.env.local_dev .env && npm install && npm run build
-	HOST_URL=${HOST_URL} docker compose up --build --force-recreate
+	docker compose up -d --build --force-recreate
 
 run:
-	@echo "Building with HOST_URL=${HOST_URL}"
-	cp .env.local_dev .env
 	docker compose up -d
+
+logs:
+	docker compose logs -f
+
+stop:
+	docker compose down
