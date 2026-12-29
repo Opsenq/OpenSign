@@ -1,4 +1,9 @@
 export default async function TemplateAfterSave(request) {
+  // The master-key save below re-enters this hook with request.original set.
+  // Do not run the ACL work a second time for our own save.
+  if (request.master && request.original) {
+    return;
+  }
   try {
     if (!request.original) {
       console.log('new entry is insert in contracts_Template');
@@ -20,7 +25,7 @@ export default async function TemplateAfterSave(request) {
       if (signers && signers.length > 0) {
         await updateAclDoc(request.object.id);
       } else {
-        if (request?.object?.id && request?.user) {
+        if (request?.object?.id && (request?.user || request.object.get('CreatedBy'))) {
           await updateSelfDoc(request.object.id);
         }
       }
@@ -81,7 +86,7 @@ export default async function TemplateAfterSave(request) {
     });
 
     updateACL.setACL(newACL);
-    updateACL.save(null, { useMasterKey: true });
+    await updateACL.save(null, { useMasterKey: true });
   }
 
   async function updateSelfDoc(objId) {
@@ -102,6 +107,6 @@ export default async function TemplateAfterSave(request) {
       newACL.setWriteAccess(res?.CreatedBy?.objectId, true);
     }
     updateACL.setACL(newACL);
-    updateACL.save(null, { useMasterKey: true });
+    await updateACL.save(null, { useMasterKey: true });
   }
 }

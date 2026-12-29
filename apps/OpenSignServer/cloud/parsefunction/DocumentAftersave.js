@@ -1,9 +1,12 @@
 async function DocumentAftersave(request) {
+  // Master-key saves (our own ACL update below, cloud functions and migrations)
+  // must not run this hook again. Without this guard every ACL save re-triggered
+  // the hook with request.user unset and document creation never returned.
+  if (request.master || !request.user) {
+    return;
+  }
   try {
     if (!request.original) {
-      console.log('new entry is insert in contracts_Document');
-      console.log('[AFTERSAVE] request.user exists:', !!request.user);
-      console.log('[AFTERSAVE] CreatedBy:', request.object.get('CreatedBy'));
       const createdAt = request.object.get('createdAt');
       const Folder = request.object.get('Type');
       const ip = request?.headers?.['x-real-ip'] || '';
@@ -53,21 +56,15 @@ async function DocumentAftersave(request) {
       // update acl of New Document If There are signers present in array
       if (signers && signers.length > 0) {
         await updateAclDoc(request.object.id);
-      } else {
-        // FIX: Even without request.user, we should set ACL based on CreatedBy
-        if (request?.object?.id) {
-          await updateSelfDoc(request.object.id);
-        }
+      } else if (request?.object?.id) {
+        await updateSelfDoc(request.object.id);
       }
     } else {
-      // For updates, also don't require request.user
       const signers = request.object.get('Signers');
       if (signers && signers.length > 0) {
         await updateAclDoc(request.object.id);
-      } else {
-        if (request?.object?.id) {
-          await updateSelfDoc(request.object.id);
-        }
+      } else if (request?.object?.id) {
+        await updateSelfDoc(request.object.id);
       }
     }
   } catch (err) {
@@ -114,7 +111,7 @@ async function DocumentAftersave(request) {
     });
 
     updateACL.setACL(newACL);
-    updateACL.save(null, { useMasterKey: true });
+    await updateACL.save(null, { useMasterKey: true });
   }
 
   async function updateSelfDoc(objId) {
@@ -127,9 +124,7 @@ async function DocumentAftersave(request) {
     // console.log("res");
     // console.log(JSON.stringify(res));
     
-    // FIX: Check if CreatedBy exists before setting ACL
     if (!res?.CreatedBy?.objectId) {
-      console.log('[AFTERSAVE] No CreatedBy found, skipping ACL update');
       return;
     }
     

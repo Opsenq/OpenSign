@@ -148,7 +148,10 @@ export async function externalAuthMiddleware(req, res, next) {
 
     // Get or create a session token for this user
     // This is required for Parse APIs that need session authentication
-    const sessionToken = await getOrCreateSessionToken(parseUser);
+    const sessionToken = await getOrCreateSessionToken(
+      parseUser,
+      claims.exp ? new Date(claims.exp * 1000) : undefined
+    );
 
     if (sessionToken) {
       // Set headers for Parse Server to recognize the user
@@ -157,21 +160,24 @@ export async function externalAuthMiddleware(req, res, next) {
 
     next();
   } catch (error) {
-    console.error('External auth middleware error:', error.message);
+    const message = typeof error?.message === 'string'
+      ? error.message
+      : String(error?.message ?? error ?? 'Authentication failed');
+    console.error('External auth middleware error:', message);
 
     // Determine appropriate error code
     let code = 'AUTH_ERROR';
     let status = 401;
 
-    if (error.message.includes('expired')) {
+    if (message.includes('expired')) {
       code = 'TOKEN_EXPIRED';
-    } else if (error.message.includes('Invalid token')) {
+    } else if (message.includes('Invalid token')) {
       code = 'INVALID_TOKEN';
     }
 
     return res.status(status).json({
       error: 'Unauthorized',
-      message: error.message,
+      message,
       code,
     });
   }

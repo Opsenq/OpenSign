@@ -47,7 +47,8 @@ export default async function savecontact(request) {
         if (phone) {
           _user.set('phone', phone);
         }
-        const user = await _user.save();
+        // Public signup is closed in external-auth mode; the server creates guest accounts.
+        const user = await _user.save(null, { useMasterKey: true });
         if (user) {
           contactQuery.set('CreatedBy', currentUserPtr);
           contactQuery.set('UserId', user);

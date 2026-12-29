@@ -34,7 +34,10 @@ export async function validateToken(req, res) {
 
     // Get or create Parse session token for this user
     // This is needed for frontend Parse SDK compatibility
-    const sessionToken = await getOrCreateSessionToken(parseUser);
+    const sessionToken = await getOrCreateSessionToken(
+      parseUser,
+      claims.exp ? new Date(claims.exp * 1000) : undefined
+    );
 
     // Get effective features
     const features = getAllFeatures(claims.features);
@@ -61,16 +64,19 @@ export async function validateToken(req, res) {
       tokenExpiry: claims.exp ? new Date(claims.exp * 1000).toISOString() : null,
     });
   } catch (error) {
-    console.error('Token validation error:', error.message);
+    const message = typeof error?.message === 'string'
+      ? error.message
+      : String(error?.message ?? error ?? 'Authentication failed');
+    console.error('Token validation error:', message);
 
     let code = 'INVALID_TOKEN';
-    if (error.message.includes('expired')) {
+    if (message.includes('expired')) {
       code = 'TOKEN_EXPIRED';
     }
 
     return res.status(401).json({
       valid: false,
-      error: error.message,
+      error: message,
       code,
     });
   }

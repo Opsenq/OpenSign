@@ -202,6 +202,33 @@ async function createDefaultSignature(parseUser) {
  * @returns {Object} { parseUser, extUser }
  */
 export async function provisionOrGetUser(claims) {
+  const key = claims.external_user_id;
+  const pending = provisioningInFlight.get(key);
+  if (pending) return pending;
+
+  const work = provisionOrGetUserInner(claims).finally(() => {
+    if (provisioningInFlight.get(key) === work) provisioningInFlight.delete(key);
+  });
+  provisioningInFlight.set(key, work);
+  return work;
+}
+
+/** Two first requests for one new user must not create two workspaces. */
+const provisioningInFlight = new Map();
+
+async function discardOrphanUser(parseUser) {
+  // An account made by the old public signup has no workspace. It must not
+  // block the real external identity (or let its creator keep a session).
+  const sessions = await new Parse.Query(Parse.Session)
+    .equalTo('user', parseUser)
+    .find({ useMasterKey: true });
+  if (sessions.length > 0) {
+    await Parse.Object.destroyAll(sessions, { useMasterKey: true });
+  }
+  await parseUser.destroy({ useMasterKey: true });
+}
+
+async function provisionOrGetUserInner(claims) {
   const { external_user_id } = claims;
 
   // Try to find existing user
@@ -224,6 +251,16 @@ export async function provisionOrGetUser(claims) {
     }
 
     return existing;
+  }
+
+  // A Parse username may exist without a workspace (old public signup, or a
+  // provisioning run that stopped halfway). It has nothing to keep.
+  const orphanQuery = new Parse.Query(Parse.User);
+  orphanQuery.equalTo('username', external_user_id);
+  const orphan = await orphanQuery.first({ useMasterKey: true });
+  if (orphan) {
+    console.warn(`Removing orphan user ${orphan.id} before provisioning ${external_user_id}`);
+    await discardOrphanUser(orphan);
   }
 
   // Create new user
@@ -299,7 +336,9 @@ async function updateUserIfNeeded(existing, claims) {
 
     // Update cache
     userCache.set(claims.external_user_id, {
-      data: { parseUser, extUser },
+      // Keep the tenant: a cache entry without it makes the next request
+      // think the user has no tenant and create a second one.
+      data: { parseUser, extUser, tenant: existing.tenant },
       expiry: Date.now() + CACHE_TTL,
     });
   }
@@ -358,8 +397,9 @@ export async function deleteUserByExternalId(externalUserId) {
  * @param {Parse.User} parseUser - The Parse user to create session for
  * @returns {Promise<string>} Session token
  */
-export async function getOrCreateSessionToken(parseUser) {
+export async function getOrCreateSessionToken(parseUser, expiresAt) {
   try {
+    const requestedExpiry = expiresAt instanceof Date && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null;
     // Check cache first
     const cached = sessionTokenCache.get(parseUser.id);
     if (cached && cached.expiry > Date.now()) {
@@ -375,6 +415,20 @@ export async function getOrCreateSessionToken(parseUser) {
     if (existingSession) {
       const token = existingSession.get('sessionToken');
       if (token) {
+        // The session must not outlive the external token that created it.
+        if (requestedExpiry) {
+          const currentExpiry = existingSession.get('expiresAt');
+          const current = currentExpiry ? new Date(currentExpiry).getTime() : null;
+          if (!current || current < Date.now() + 1_000 || Math.abs(current - requestedExpiry.getTime()) > 1_000) {
+            const restController = Parse.CoreManager.getRESTController();
+            await restController.request(
+              'PUT',
+              `classes/_Session/${existingSession.id}`,
+              { expiresAt: { __type: 'Date', iso: requestedExpiry.toISOString() } },
+              { useMasterKey: true }
+            );
+          }
+        }
         // Cache it
         sessionTokenCache.set(parseUser.id, {
           token: token,
@@ -392,6 +446,7 @@ export async function getOrCreateSessionToken(parseUser) {
 
     const sessionToken = 'r:' + crypto.randomBytes(24).toString('hex');
     const restController = Parse.CoreManager.getRESTController();
+    const sessionExpiry = requestedExpiry ?? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
     await restController.request(
       'POST',
@@ -402,7 +457,7 @@ export async function getOrCreateSessionToken(parseUser) {
         createdWith: { action: 'external-auth', authProvider: 'external' },
         restricted: false,
         installationId: null,
-        expiresAt: { __type: 'Date', iso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
+        expiresAt: { __type: 'Date', iso: sessionExpiry.toISOString() }
       },
       { useMasterKey: true }
     );

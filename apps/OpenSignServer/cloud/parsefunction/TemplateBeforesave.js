@@ -2,6 +2,24 @@ import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from '../../
 
 async function TemplateBeforeSave(request) {
   if (!request.original) {
+    if (request.user && !request.master) {
+      // A client may not choose another user as the owner of its template.
+      request.object.set('CreatedBy', request.user);
+      const extUserQuery = new Parse.Query('contracts_Users');
+      extUserQuery.equalTo('UserId', request.user);
+      const extUser = await extUserQuery.first({ useMasterKey: true });
+      if (!extUser) {
+        throw new Parse.Error(
+          Parse.Error.OPERATION_FORBIDDEN,
+          'This account has no workspace to create templates in.'
+        );
+      }
+      request.object.set('ExtUserPtr', {
+        __type: 'Pointer',
+        className: 'contracts_Users',
+        objectId: extUser.id,
+      });
+    }
     const validations = [
       { field: 'Name', max: MAX_NAME_LENGTH },
       { field: 'Note', max: MAX_NOTE_LENGTH },
@@ -25,6 +43,11 @@ async function TemplateBeforeSave(request) {
     if (AutoReminder && reminderCount > 15) {
       throw new Parse.Error(Parse.Error.INVALID_QUERY, 'only 15 reminder allowed');
     }
+  } else if (request.user && !request.master) {
+    const oldCreatedBy = request.original.get('CreatedBy');
+    if (oldCreatedBy) request.object.set('CreatedBy', oldCreatedBy);
+    const oldExtUser = request.original.get('ExtUserPtr');
+    if (oldExtUser) request.object.set('ExtUserPtr', oldExtUser);
   }
   try {
     if (!request.original) {
